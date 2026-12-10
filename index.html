@@ -3998,6 +3998,10 @@ function viewStaf(kind) {
   const tone = isGuru ? 'teal' : 'indigo';
   let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false;
   let yearFilter = String(DB.getSettings().year || 'ALL');
+  // Tab: Kepala Sekolah = Rekapitulasi + Data Pendaftar; Guru wali kelas = Data Pendaftar + Target Siswa Kelas
+  const stabs = isGuru
+    ? (kelasList.length ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'target', l: 'Target Siswa Kelas' }] : [])
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
@@ -4019,11 +4023,14 @@ function viewStaf(kind) {
           <button id="outBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-sm">${pdpFrom() ? 'Kembali ke PDP' : 'Keluar'}</button>
         </div>
       </div>
-      ${kelasList.length ? `
+      ${stabs.length ? `
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
-        <button data-stab="list" type="button" class="stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
-        <button data-stab="target" type="button" class="stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target Siswa Kelas</button>
+        ${stabs.map(t => `<button data-stab="${t.id}" type="button" class="stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">${t.l}</button>`).join('')}
       </div>` : ''}
+      ${isGuru ? '' : `<div id="tabRekap" class="space-y-6">
+        <div id="statCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+        <div id="breakdownCards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </div>`}
       <div id="tabList"><div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div></div>
       <div id="tabTarget" class="hidden"></div>
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
@@ -4164,6 +4171,79 @@ function viewStaf(kind) {
     window.scrollTo(0, 0);
   }
 
+  // ---- Rekapitulasi / statistik (sama dengan tab Rekapitulasi di Panel Panitia; hanya Kepala Sekolah) ----
+  function findField(ids, labelRe, types) {
+    return schema.find(f => ids.includes(f.id) && types.includes(f.type)) ||
+           schema.find(f => labelRe.test(f.label || '') && types.includes(f.type));
+  }
+  function drawStats() {
+    const box = wrap.querySelector('#statCards');
+    if (!box) return;
+    if (!loaded) {
+      box.innerHTML = '<p class="sm:col-span-2 lg:col-span-4 p-6 text-center text-slate-500">Memuat statistik...</p>';
+      wrap.querySelector('#breakdownCards').innerHTML = '';
+      return;
+    }
+    const subs = yearFilter === 'ALL' ? rows : rows.filter(s => String(s.year) === yearFilter);
+    // Pendaftar yang cabut berkas/keluar tidak dihitung sebagai pendaftar aktif
+    const activeSubs = subs.filter(s => !s.withdrawn);
+    const withdrawnCount = subs.length - activeSubs.length;
+    const totalAll = subs.length;
+    const vCount = activeSubs.filter(s => s.verified).length, pCount = activeSubs.length - vCount;
+
+    const uniformFld = findField(['terima_seragam'], /seragam/i, ['checkbox']);
+    const isYes = v => v === true || v === 'true';
+    const uniYes = uniformFld ? activeSubs.filter(s => isYes(s.data[uniformFld.id])).length : 0;
+    const uniNo = activeSubs.length - uniYes;
+
+    const cards = [
+      {t:'Total Pendaftar', v:totalAll, c:'indigo', n:`${activeSubs.length} aktif + ${withdrawnCount} cabut berkas/keluar`},
+      {t:'Jumlah Pendaftar', v:activeSubs.length, c:'sky', n:'tidak termasuk yang cabut berkas/keluar'},
+      {t:'Belum Terverifikasi', v:pCount, c:'amber', n:`${vCount} sudah terverifikasi`},
+      {t:'Cabut Berkas / Keluar', v:withdrawnCount, c:'rose'}
+    ];
+    if (uniformFld) {
+      cards.push({t:'Sudah Terima Seragam', v:uniYes, c:'teal', n:`dari ${activeSubs.length} pendaftar aktif`});
+      cards.push({t:'Belum Terima Seragam', v:uniNo, c:'orange', n:`dari ${activeSubs.length} pendaftar aktif`});
+    }
+    box.innerHTML = cards.map(x => `
+      <div class="glass-card rounded-2xl p-5 border-l-4 border-l-${x.c}-500 flex justify-between items-center">
+        <div><p class="text-xs font-bold uppercase text-slate-500">${x.t}</p><p class="font-display text-3xl font-black text-slate-900 dark:text-white mt-1">${x.v}</p>${x.n ? `<p class="text-xs text-slate-400 mt-0.5">${x.n}</p>` : ''}</div>
+      </div>
+    `).join('');
+
+    // Rekap per pilihan: Jenis Kelamin & Pilihan Jurusan (dihitung dari pendaftar aktif)
+    const breakdownCards = [];
+    const rowHtml = (label, v, cls) => `
+      <div class="flex justify-between items-center text-sm py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-0">
+        <span class="${cls || 'text-slate-600 dark:text-slate-300'}">${esc(label)}</span>
+        <span class="font-bold ${cls ? 'text-slate-400' : 'text-slate-900 dark:text-white'}">${v}</span>
+      </div>`;
+    function addBreakdown(f, title) {
+      if (!f) return;
+      const counts = {};
+      (f.options || []).forEach(o => counts[o] = 0);
+      let other = 0, empty = 0;
+      activeSubs.forEach(s => {
+        const val = s.data[f.id];
+        if (!val) { empty++; return; }
+        if (val in counts) counts[val]++; else other++;
+      });
+      const body = Object.entries(counts).map(([l, v]) => rowHtml(l, v)).join('') +
+        (other ? rowHtml('Lainnya', other) : '') +
+        (empty ? rowHtml('Belum diisi', empty, 'text-slate-400 italic') : '') +
+        `<div class="flex justify-between items-center text-sm pt-2 mt-1 border-t border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"><span>Total</span><span>${activeSubs.length}</span></div>`;
+      breakdownCards.push(`
+        <div class="glass-card rounded-2xl p-5">
+          <p class="text-xs font-bold uppercase text-slate-500 mb-2">${title}</p>
+          ${body}
+        </div>`);
+    }
+    addBreakdown(findField(['gender'], /jenis\s*kelamin|gender/i, ['select']), 'Rekap Jenis Kelamin');
+    addBreakdown(findField(['jurusan'], /jurusan/i, ['select']), 'Rekap Pilihan Jurusan');
+    wrap.querySelector('#breakdownCards').innerHTML = breakdownCards.join('');
+  }
+
   // ---- Daftar pendaftar ----
   function renderList() {
     const extraFields = schema.filter(f => f.type === 'select' || f.type === 'checkbox');
@@ -4248,12 +4328,12 @@ function viewStaf(kind) {
   }
 
   function load() {
-    loaded = false; renderList();
+    loaded = false; renderList(); drawStats();
     callRpc('spmb_sso_list', { p_pass: ssoPass(kind) })
-      .then(d => { rows = (Array.isArray(d) ? d : []).map(mapSubRow); loaded = true; drawYears(); renderList(); })
+      .then(d => { rows = (Array.isArray(d) ? d : []).map(mapSubRow); loaded = true; drawYears(); renderList(); drawStats(); })
       .catch(err => {
         if (denied(err)) return;
-        loaded = true; renderList();
+        loaded = true; renderList(); drawStats();
         rpcFail('Gagal memuat data pendaftar. Pastikan setup_guru_ks.sql sudah dijalankan.', err);
       });
   }
@@ -4262,23 +4342,24 @@ function viewStaf(kind) {
   function setTab(t) {
     wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
+    { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     if (t === 'target' && !waliBuilt) {
       waliBuilt = true;
       viewWali({ sesi: kind, embedded: true, mount: node => wrap.querySelector('#tabTarget').replaceChildren(node) });
     }
     wrap.querySelectorAll('.stab-btn').forEach(b => {
       const a = b.dataset.stab === t;
-      b.className = `stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`;
+      b.className = `stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a ? `bg-${tone}-600 text-white` : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`;
     });
   }
   wrap.querySelectorAll('.stab-btn').forEach(b => b.onclick = () => { if (b.dataset.stab === 'list') renderList(); setTab(b.dataset.stab); });
-  wrap.querySelector('#yearFilter').onchange = e => { yearFilter = e.target.value; renderList(); };
+  wrap.querySelector('#yearFilter').onchange = e => { yearFilter = e.target.value; renderList(); drawStats(); };
   { const ab = wrap.querySelector('#addBtn'); if (ab) ab.onclick = () => openForm(); }
   wrap.querySelector('#outBtn').onclick = ssoKeluar;
 
   drawYears();
   document.getElementById('app').replaceChildren(wrap);
-  if (kelasList.length) setTab('list');
+  if (stabs.length) setTab(stabs[0].id);
   load();
 }
 
