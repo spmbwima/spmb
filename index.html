@@ -3418,6 +3418,38 @@ function miripHtml(r, sendiri) {
 }
 const miripTeks = r => (r.mirip || []).map(m => `${m.nama} (oleh ${m.siswa_nama}${m.siswa_kelas ? ', ' + m.siswa_kelas : ''})`).join('; ');
 
+// Filter bertingkat: pilihan tiap tingkat mengikuti "induk"-nya. Tulisan yang beda (huruf besar, spasi, RT 02 / 2) disatukan.
+const huruf = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const angka = x => huruf(x).replace(/^0+(?=\d)/, '');
+const FILTER_TARGET = [
+  { id: 'kec', label: 'Kecamatan', semua: 'Semua kecamatan', induk: [], val: r => r.kecamatan, key: r => huruf(r.kecamatan) },
+  { id: 'desa', label: 'Desa', semua: 'Semua desa', induk: ['kec'], val: r => r.desa, key: r => huruf(String(r.desa || '').replace(/^\s*(desa|ds\.?|kelurahan|kel\.?)\s+/i, '')) },
+  { id: 'dusun', label: 'Dusun / Grumbul', semua: 'Semua dusun', induk: ['kec', 'desa'], perlu: 'desa', val: r => r.dusun, key: r => huruf(String(r.dusun || '').replace(/^\s*(dusun|dsn\.?|grumbul)\s+/i, '')) },
+  { id: 'rw', label: 'RW', semua: 'Semua RW', induk: ['kec', 'desa', 'dusun'], perlu: 'desa', val: r => r.rw, key: r => angka(r.rw) },
+  { id: 'rt', label: 'RT', semua: 'Semua RT', induk: ['kec', 'desa', 'dusun', 'rw'], perlu: 'rw', val: r => r.rt, key: r => angka(r.rt) },
+  { id: 'sek', label: 'Asal Sekolah', semua: 'Semua sekolah', induk: [], val: r => r.sekolah, key: r => huruf(String(r.sekolah || '').replace(/\bnegeri\b/i, 'n')) },
+  { id: 'kls', label: 'Kelas Penginput', semua: 'Semua kelas', induk: [], val: r => r.siswa_kelas, key: r => huruf(r.siswa_kelas) },
+  { id: 'siswa', label: 'Siswa Penginput', semua: 'Semua siswa', induk: ['kls'], val: r => r.siswa_nama, key: r => String(r.siswa_id) }
+];
+const cocokFilter = (pilih, r, ids) => ids.every(id => !pilih[id] || FILTER_TARGET.find(f => f.id === id).key(r) === pilih[id]);
+// Isi pilihan tiap <select data-f> sesuai induknya
+function isiFilterTarget(wrap, rows, pilih) {
+  FILTER_TARGET.forEach(f => {
+    const sel = wrap.querySelector(`[data-f="${f.id}"]`); if (!sel) return;
+    const opsi = new Map();
+    rows.filter(r => cocokFilter(pilih, r, f.induk)).forEach(r => { const k = f.key(r); if (k && !opsi.has(k)) opsi.set(k, String(f.val(r) || '').trim()); });
+    if (pilih[f.id] && !opsi.has(pilih[f.id])) delete pilih[f.id];   // data terhapus / induk berubah
+    sel.innerHTML = `<option value="">${f.semua}</option>` + [...opsi].sort((a, b) => a[1].localeCompare(b[1], 'id', { numeric: true }))
+      .map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('');
+    sel.value = pilih[f.id] || '';
+    sel.disabled = !!f.perlu && !pilih[f.perlu];
+  });
+}
+function selectFilterHtml(daftar) {
+  return daftar.map(f => `<label class="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">${f.label}
+          <select data-f="${f.id}" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm font-normal normal-case text-slate-900 dark:text-white disabled:opacity-50"></select></label>`).join('');
+}
+
 // ===== Portal Siswa: isi & kelola Target Siswa =====
 function viewMurid() {
   if (!muridLogged()) return SSO_LOCK ? viewSsoInfo('Sesi berakhir', 'Sesi masuk dari PDP sudah berakhir. Buka kembali SPMB dari PDP.') : renderMuridLogin();
@@ -3553,21 +3585,8 @@ function viewMurid() {
 function renderTargetAdmin(container) {
   let rows = [], query = '', loaded = false, miripSaja = false, kelompok = false, grup = new Map();
   const isAdmin = currentRole === 'admin';
-  // Filter bertingkat: pilihan tiap tingkat mengikuti "induk"-nya. Tulisan yang beda (huruf besar, spasi, RT 02 / 2) disatukan.
-  const huruf = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const angka = x => huruf(x).replace(/^0+(?=\d)/, '');
-  const FILTER = [
-    { id: 'kec', label: 'Kecamatan', semua: 'Semua kecamatan', induk: [], val: r => r.kecamatan, key: r => huruf(r.kecamatan) },
-    { id: 'desa', label: 'Desa', semua: 'Semua desa', induk: ['kec'], val: r => r.desa, key: r => huruf(String(r.desa || '').replace(/^\s*(desa|ds\.?|kelurahan|kel\.?)\s+/i, '')) },
-    { id: 'dusun', label: 'Dusun / Grumbul', semua: 'Semua dusun', induk: ['kec', 'desa'], perlu: 'desa', val: r => r.dusun, key: r => huruf(String(r.dusun || '').replace(/^\s*(dusun|dsn\.?|grumbul)\s+/i, '')) },
-    { id: 'rw', label: 'RW', semua: 'Semua RW', induk: ['kec', 'desa', 'dusun'], perlu: 'desa', val: r => r.rw, key: r => angka(r.rw) },
-    { id: 'rt', label: 'RT', semua: 'Semua RT', induk: ['kec', 'desa', 'dusun', 'rw'], perlu: 'rw', val: r => r.rt, key: r => angka(r.rt) },
-    { id: 'sek', label: 'Asal Sekolah', semua: 'Semua sekolah', induk: [], val: r => r.sekolah, key: r => huruf(String(r.sekolah || '').replace(/\bnegeri\b/i, 'n')) },
-    { id: 'kls', label: 'Kelas Penginput', semua: 'Semua kelas', induk: [], val: r => r.siswa_kelas, key: r => huruf(r.siswa_kelas) },
-    { id: 'siswa', label: 'Siswa Penginput', semua: 'Semua siswa', induk: ['kls'], val: r => r.siswa_nama, key: r => String(r.siswa_id) }
-  ];
-  const pilih = {};
-  const cocok = (r, ids) => ids.every(id => !pilih[id] || FILTER.find(f => f.id === id).key(r) === pilih[id]);
+  const FILTER = FILTER_TARGET, pilih = {};
+  const cocok = (r, ids) => cocokFilter(pilih, r, ids);
   const fmtD = t => t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const wrap = el(`
     <div class="space-y-4">
@@ -3611,17 +3630,7 @@ function renderTargetAdmin(container) {
     rows.forEach(r => { const x = k(r.siswa_nama, r.siswa_kelas); jml.set(x, (jml.get(x) || 0) + 1); });
     return ` • ${[...jml.values()].filter(n => n >= min).length} dari ${jml.size} siswa mencapai minimal ${min}`;
   }
-  function isiFilter() {
-    FILTER.forEach(f => {
-      const sel = wrap.querySelector(`[data-f="${f.id}"]`), opsi = new Map();
-      rows.filter(r => cocok(r, f.induk)).forEach(r => { const k = f.key(r); if (k && !opsi.has(k)) opsi.set(k, String(f.val(r) || '').trim()); });
-      if (pilih[f.id] && !opsi.has(pilih[f.id])) delete pilih[f.id];   // data terhapus / induk berubah
-      sel.innerHTML = `<option value="">${f.semua}</option>` + [...opsi].sort((a, b) => a[1].localeCompare(b[1], 'id', { numeric: true }))
-        .map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('');
-      sel.value = pilih[f.id] || '';
-      sel.disabled = !!f.perlu && !pilih[f.perlu];
-    });
-  }
+  const isiFilter = () => isiFilterTarget(wrap, rows, pilih);
   // Gabungkan input yang saling mirip, termasuk berantai (Rizki ~ Rizki Amar ~ Amar). Nomor urut dari input terlama.
   function susunKelompok() {
     const induk = new Map(rows.map(r => [String(r.id), String(r.id)]));
@@ -3819,7 +3828,9 @@ function viewWali() {
   const key = s => String(s || '').trim().toLowerCase();
   const kset = new Set(kelasList.map(key));
   const roster = (DB.getGuruSiswaList() || []).filter(it => it.jenis === 'Siswa' && String(it.nama || '').trim() && kset.has(key(it.ket)));
-  let rows = [], loaded = false, q = '', kelasSel = '', belumSaja = false;
+  let rows = [], loaded = false, q = '', kelasSel = '', belumSaja = false, urut = 0;
+  const pilih = {};
+  const FILTER_WALI = FILTER_TARGET.filter(f => f.id !== 'kls' && f.id !== 'siswa');   // kelas & siswa punya kontrol sendiri
   const fmtD = t => t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const wrap = el(`
     <div class="max-w-4xl mx-auto space-y-6">
@@ -3844,6 +3855,16 @@ function viewWali() {
             <button id="wXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
           </div>
         </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${selectFilterHtml(FILTER_WALI)}
+          <button id="wReset" type="button" class="col-span-2 sm:col-span-3 px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs">Reset Filter</button>
+        </div>
+        <label class="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Siswa
+          <select id="wSiswa" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm font-normal normal-case text-slate-900 dark:text-white"></select></label>
+        <div id="wNav" class="flex items-center justify-between gap-2">
+          <button id="wPrev" type="button" class="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed">← Sebelumnya</button>
+          <span id="wPos" class="text-xs font-bold text-slate-600 dark:text-slate-300 text-center"></span>
+          <button id="wNext" type="button" class="px-4 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed">Selanjutnya →</button>
+        </div>
         <div id="wList" class="space-y-3"></div>
       </div>
     </div>
@@ -3864,9 +3885,14 @@ function viewWali() {
     let v = all;
     if (kelasSel) v = v.filter(s => key(s.kelas) === key(kelasSel));
     if (belumSaja) v = v.filter(s => s.targets.length < Math.max(1, targetMin()));
-    const qq = q.trim().toLowerCase();
-    if (qq) v = v.filter(s => (s.nama + ' ' + s.targets.map(t => [t.nama, t.sekolah, t.desa, t.dusun, t.kecamatan].join(' ')).join(' ')).toLowerCase().includes(qq));
-    return v;
+    // Filter wilayah/sekolah/pencarian menyaring target; siswa tanpa target yang cocok disembunyikan
+    const qq = q.trim().toLowerCase(), ids = FILTER_WALI.map(f => f.id), adaF = ids.some(id => pilih[id]);
+    if (!adaF && !qq) return v;
+    return v.map(s => {
+      const namaCocok = !qq || s.nama.toLowerCase().includes(qq);
+      const t = s.targets.filter(t => cocokFilter(pilih, t, ids) && (namaCocok || [t.nama, t.sekolah, t.desa, t.dusun, t.kecamatan].join(' ').toLowerCase().includes(qq)));
+      return t.length || (!adaF && namaCocok) ? { ...s, targets: t, total: s.targets.length } : null;
+    }).filter(Boolean);
   }
   function stat(label, val, tone) {
     return `<div class="glass-panel rounded-2xl p-4 text-center"><p class="text-2xl font-extrabold text-${tone}-600 dark:text-${tone}-400">${val}</p><p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1">${label}</p></div>`;
@@ -3878,15 +3904,22 @@ function viewWali() {
     wrap.querySelector('#wStat').innerHTML = loaded
       ? stat('Siswa di kelas', all.length, 'sky') + stat(min ? `Capai minimal ${min}` : 'Sudah mengisi', sudah, 'emerald') + stat(min ? 'Belum capai minimal' : 'Belum mengisi', all.length - sudah, 'amber') + stat('Total target', rows.length, 'indigo')
       : '';
-    const box = wrap.querySelector('#wList');
+    const box = wrap.querySelector('#wList'), pil = wrap.querySelector('#wSiswa'), pos = wrap.querySelector('#wPos');
+    const prev = wrap.querySelector('#wPrev'), next = wrap.querySelector('#wNext');
+    isiFilterTarget(wrap, rows.filter(t => !kelasSel || key(t.siswa_kelas) === key(kelasSel)), pilih);
+    const v = loaded ? filtered(all) : [];
+    urut = Math.max(0, Math.min(urut, v.length - 1));
+    pil.innerHTML = v.map((s, i) => `<option value="${i}">${i + 1}. ${esc(s.nama)}${kelasList.length > 1 ? ' (' + esc(s.kelas) + ')' : ''} — ${s.total ?? s.targets.length} target</option>`).join('');
+    pil.value = String(urut); pil.disabled = !v.length;
+    pos.textContent = v.length ? `Siswa ${urut + 1} dari ${v.length}` : '';
+    prev.disabled = urut <= 0; next.disabled = urut >= v.length - 1;
     if (!loaded) { box.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
-    const v = filtered(all);
     if (!v.length) { box.innerHTML = `<p class="text-sm text-slate-500">${all.length ? 'Tidak ada data yang cocok.' : 'Belum ada data siswa untuk kelas ini. Minta admin menjalankan Sinkron dari Rapor.'}</p>`; return; }
-    box.innerHTML = v.map(s => `
+    box.innerHTML = [v[urut]].map(s => { const jml = s.total ?? s.targets.length; return `
       <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0"><p class="font-bold text-slate-900 dark:text-white break-words">${esc(s.nama)}</p><p class="text-xs text-slate-500 dark:text-slate-400">${esc(s.kelas || '-')}</p></div>
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 ${s.targets.length >= Math.max(1, min) ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'}">${s.targets.length ? s.targets.length + (min ? ' / ' + min : '') + ' target' : 'Belum mengisi'}</span>
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 ${jml >= Math.max(1, min) ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'}">${jml ? jml + (min ? ' / ' + min : '') + ' target' : 'Belum mengisi'}</span>
         </div>
         ${s.targets.length ? `<div class="mt-3 space-y-2">${s.targets.map(t => `
           <div class="pl-3 border-l-2 border-emerald-300 dark:border-emerald-500/40">
@@ -3894,7 +3927,8 @@ function viewWali() {
             <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(t.desa || '-')} • Dusun ${esc(t.dusun || '-')} • RT ${esc(t.rt || '-')} / RW ${esc(t.rw || '-')} • Kec. ${esc(t.kecamatan || '-')} • ${esc(fmtD(t.created_at))}</p>
             ${miripHtml(t, false)}
           </div>`).join('')}</div>` : ''}
-      </div>`).join('');
+        ${jml > s.targets.length ? `<p class="mt-2 text-xs text-slate-500">Tampil ${s.targets.length} dari ${jml} target (sesuai filter).</p>` : ''}
+      </div>`; }).join('');
   }
   function load() {
     loaded = false; draw();
@@ -3906,9 +3940,24 @@ function viewWali() {
       });
   }
   wrap.querySelector('#outBtn').onclick = ssoKeluar;
-  wrap.querySelector('#wQ').oninput = e => { q = e.target.value; draw(); };
-  const ks = wrap.querySelector('#wKelas'); if (ks) ks.onchange = e => { kelasSel = e.target.value; draw(); };
-  wrap.querySelector('#wBelum').onchange = e => { belumSaja = e.target.checked; draw(); };
+  const ulang = () => { urut = 0; draw(); };
+  wrap.querySelector('#wQ').oninput = e => { q = e.target.value; ulang(); };
+  const ks = wrap.querySelector('#wKelas'); if (ks) ks.onchange = e => { kelasSel = e.target.value; ulang(); };
+  wrap.querySelector('#wBelum').onchange = e => { belumSaja = e.target.checked; ulang(); };
+  wrap.querySelectorAll('[data-f]').forEach(sel => sel.onchange = () => {
+    pilih[sel.dataset.f] = sel.value;
+    FILTER_WALI.filter(f => f.induk.includes(sel.dataset.f)).forEach(f => delete pilih[f.id]);
+    ulang();
+  });
+  wrap.querySelector('#wReset').onclick = () => {
+    FILTER_WALI.forEach(f => delete pilih[f.id]);
+    q = ''; kelasSel = ''; belumSaja = false; wrap.querySelector('#wQ').value = ''; wrap.querySelector('#wBelum').checked = false;
+    if (ks) ks.value = '';
+    ulang();
+  };
+  wrap.querySelector('#wSiswa').onchange = e => { urut = Number(e.target.value); draw(); };
+  wrap.querySelector('#wPrev').onclick = () => { urut--; draw(); };
+  wrap.querySelector('#wNext').onclick = () => { urut++; draw(); };
   wrap.querySelector('#wRefresh').onclick = load;
   wrap.querySelector('#wXlsx').onclick = () => {
     const v = filtered(students()).filter(s => s.targets.length);
