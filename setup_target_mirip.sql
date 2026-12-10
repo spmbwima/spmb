@@ -28,6 +28,9 @@ end $$;
 revoke all on function public.spmb_set_target_min(text, int) from public;
 grant execute on function public.spmb_set_target_min(text, int) to anon, authenticated, service_role;
 
+-- Kolom Dusun / Grumbul (data lama dibiarkan kosong)
+alter table public.spmb_target add column if not exists dusun text;
+
 -- ---------- 2. Penyeragaman tulisan ----------
 -- "SMP N 1 TAMBAK" = "SMPN 1 Tambak" = "SMP Negeri 1 Tambak"
 create or replace function public.spmb_kunci_sekolah(s text)
@@ -61,7 +64,7 @@ as $$
   ),
   m as (
     select a.id, jsonb_agg(jsonb_build_object(
-             'nama', b.nama, 'sekolah', b.sekolah, 'desa', b.desa, 'rt', b.rt, 'rw', b.rw,
+             'id', b.id, 'nama', b.nama, 'sekolah', b.sekolah, 'desa', b.desa, 'dusun', b.dusun, 'rt', b.rt, 'rw', b.rw,
              'siswa_id', b.siswa_id, 'siswa_nama', b.siswa_nama, 'siswa_kelas', b.siswa_kelas)
              order by b.created_at) as mirip
     from k a
@@ -98,10 +101,10 @@ begin
   if n >= 300 then raise exception 'Batas jumlah target per siswa tercapai'; end if;
 
   select year::text into y from spmb_settings where id = 1;
-  insert into spmb_target(year, siswa_id, siswa_nama, siswa_kelas, nama, sekolah, desa, rt, rw, kecamatan)
+  insert into spmb_target(year, siswa_id, siswa_nama, siswa_kelas, nama, sekolah, desa, dusun, rt, rw, kecamatan)
   values (y, p_siswa_id, left(trim(p_siswa_nama),150), left(trim(coalesce(p_siswa_kelas,'')),50),
           left(trim(p_row->>'nama'),150), left(trim(p_row->>'sekolah'),200),
-          left(trim(coalesce(p_row->>'desa','')),100), left(trim(coalesce(p_row->>'rt','')),10),
+          left(trim(coalesce(p_row->>'desa','')),100), left(trim(coalesce(p_row->>'dusun','')),100), left(trim(coalesce(p_row->>'rt','')),10),
           left(trim(coalesce(p_row->>'rw','')),10), left(trim(coalesce(p_row->>'kecamatan','')),100))
   returning * into r;
   return spmb_target_plus(array[r.id]) -> 0;

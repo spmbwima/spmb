@@ -3410,7 +3410,7 @@ function miripKalimat(r, m, sendiri) {
   const oleh = String(m.siswa_id) === String(r.siswa_id)
     ? (sendiri ? 'sudah kamu input sendiri' : 'diinput siswa yang sama')
     : `dibawa oleh <b>${esc(m.siswa_nama)}</b>${m.siswa_kelas ? ' (' + esc(m.siswa_kelas) + ')' : ''}`;
-  return `<b>${esc(m.nama)}</b> yang ${oleh} <span class="opacity-75">• ${esc(m.sekolah)}, Desa ${esc(m.desa || '-')} RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</span>`;
+  return `<b>${esc(m.nama)}</b> yang ${oleh} <span class="opacity-75">• ${esc(m.sekolah)}, Desa ${esc(m.desa || '-')}${m.dusun ? ', Dusun ' + esc(m.dusun) : ''} RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</span>`;
 }
 function miripHtml(r, sendiri) {
   if (!adaMirip(r)) return '';
@@ -3427,6 +3427,7 @@ function viewMurid() {
     { id: 'nama', label: 'Nama', type: 'text', required: true },
     { id: 'sekolah', label: 'Sekolah', type: 'cari', source: 'smp', multi: false, required: true },
     { id: 'desa', label: 'Desa', type: 'text', required: true },
+    { id: 'dusun', label: 'Dusun / Grumbul', type: 'text', required: true },
     { id: 'rt', label: 'RT', type: 'angka', required: true },
     { id: 'rw', label: 'RW', type: 'angka', required: true },
     { id: 'kecamatan', label: 'Kecamatan', type: 'text', required: true }
@@ -3497,7 +3498,7 @@ function viewMurid() {
         <div class="min-w-0 space-y-0.5">
           <p class="font-bold text-slate-900 dark:text-white break-words">${esc(r.nama)}</p>
           <p class="text-sm text-slate-600 dark:text-slate-300 break-words">${esc(r.sekolah)}</p>
-          <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(r.desa || '-')} • RT ${esc(r.rt || '-')} / RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')} / RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
           <p class="text-[11px] text-slate-400">${esc(fmtD(r.created_at))}</p>
           ${miripHtml(r, true)}
         </div>
@@ -3550,7 +3551,7 @@ function viewMurid() {
 
 // ===== Panitia / Admin: daftar Target Siswa =====
 function renderTargetAdmin(container) {
-  let rows = [], query = '', loaded = false, miripSaja = false;
+  let rows = [], query = '', loaded = false, miripSaja = false, kelompok = false, grup = new Map();
   const isAdmin = currentRole === 'admin';
   // Filter bertingkat: pilihan tiap tingkat mengikuti "induk"-nya. Tulisan yang beda (huruf besar, spasi, RT 02 / 2) disatukan.
   const huruf = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -3558,8 +3559,9 @@ function renderTargetAdmin(container) {
   const FILTER = [
     { id: 'kec', label: 'Kecamatan', semua: 'Semua kecamatan', induk: [], val: r => r.kecamatan, key: r => huruf(r.kecamatan) },
     { id: 'desa', label: 'Desa', semua: 'Semua desa', induk: ['kec'], val: r => r.desa, key: r => huruf(String(r.desa || '').replace(/^\s*(desa|ds\.?|kelurahan|kel\.?)\s+/i, '')) },
-    { id: 'rw', label: 'RW', semua: 'Semua RW', induk: ['kec', 'desa'], perlu: 'desa', val: r => r.rw, key: r => angka(r.rw) },
-    { id: 'rt', label: 'RT', semua: 'Semua RT', induk: ['kec', 'desa', 'rw'], perlu: 'rw', val: r => r.rt, key: r => angka(r.rt) },
+    { id: 'dusun', label: 'Dusun / Grumbul', semua: 'Semua dusun', induk: ['kec', 'desa'], perlu: 'desa', val: r => r.dusun, key: r => huruf(String(r.dusun || '').replace(/^\s*(dusun|dsn\.?|grumbul)\s+/i, '')) },
+    { id: 'rw', label: 'RW', semua: 'Semua RW', induk: ['kec', 'desa', 'dusun'], perlu: 'desa', val: r => r.rw, key: r => angka(r.rw) },
+    { id: 'rt', label: 'RT', semua: 'Semua RT', induk: ['kec', 'desa', 'dusun', 'rw'], perlu: 'rw', val: r => r.rt, key: r => angka(r.rt) },
     { id: 'sek', label: 'Asal Sekolah', semua: 'Semua sekolah', induk: [], val: r => r.sekolah, key: r => huruf(String(r.sekolah || '').replace(/\bnegeri\b/i, 'n')) },
     { id: 'kls', label: 'Kelas Penginput', semua: 'Semua kelas', induk: [], val: r => r.siswa_kelas, key: r => huruf(r.siswa_kelas) },
     { id: 'siswa', label: 'Siswa Penginput', semua: 'Semua siswa', induk: ['kls'], val: r => r.siswa_nama, key: r => String(r.siswa_id) }
@@ -3591,12 +3593,16 @@ function renderTargetAdmin(container) {
         <button id="tgReset" type="button" class="self-end px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs">Reset Filter</button>
       </div>
       <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgMirip" type="checkbox"> Hanya yang berpotensi sama</label>
+      <div class="flex gap-2 text-xs font-bold">
+        <button type="button" data-mode="daftar" class="px-3 py-2 rounded-xl">Daftar</button>
+        <button type="button" data-mode="kelompok" class="px-3 py-2 rounded-xl">Kelompok Berpotensi Sama</button>
+      </div>
       <input type="text" id="tgQ" placeholder="Cari nama, sekolah, desa, kecamatan, atau penginput..." class="w-full sm:w-96 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
       <p id="tgInfo" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
       <div id="tgBody" class="overflow-x-auto"></div>
     </div>
   `);
-  const hay = r => [r.nama, r.sekolah, r.desa, r.kecamatan, r.siswa_nama, r.siswa_kelas].join(' ').toLowerCase();
+  const hay = r => [r.nama, r.sekolah, r.desa, r.dusun, r.kecamatan, r.siswa_nama, r.siswa_kelas].join(' ').toLowerCase();
   const visible = () => { const q = query.trim().toLowerCase(); return rows.filter(r => cocok(r, FILTER.map(f => f.id)) && (!miripSaja || adaMirip(r)) && (!q || hay(r).includes(q))); };
   function ringkasMin() {
     const min = targetMin(); if (!min) return '';
@@ -3616,23 +3622,36 @@ function renderTargetAdmin(container) {
       sel.disabled = !!f.perlu && !pilih[f.perlu];
     });
   }
-  function draw() {
-    const body = wrap.querySelector('#tgBody'), info = wrap.querySelector('#tgInfo');
-    if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
-    isiFilter();
-    const v = visible();
-    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin();
-    if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
-    body.innerHTML = `<table class="grid-table text-sm min-w-full">
-      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
-        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2"></th>
-      </tr></thead>
-      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr>
-        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
-        <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
-        <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
-        <td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>
-      </tr>`).join('')}</tbody></table>`;
+  // Gabungkan input yang saling mirip, termasuk berantai (Rizki ~ Rizki Amar ~ Amar). Nomor urut dari input terlama.
+  function susunKelompok() {
+    const induk = new Map(rows.map(r => [String(r.id), String(r.id)]));
+    const akar = x => { while (induk.get(x) !== x) x = induk.get(x); return x; };
+    rows.forEach(r => (r.mirip || []).forEach(m => { const b = String(m.id); if (induk.has(b)) induk.set(akar(String(r.id)), akar(b)); }));
+    const g = new Map();
+    [...rows].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(r => {
+      const k = akar(String(r.id)); if (!g.has(k)) g.set(k, []); g.get(k).push(r);
+    });
+    grup = new Map();
+    [...g.values()].filter(a => a.length > 1).forEach((a, n) => { const g = { no: n + 1, isi: a }; a.forEach(r => grup.set(String(r.id), g)); });
+  }
+  const tombolHapus = r => `<button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>`;
+  // Kelompok tampil utuh bila salah satu anggotanya lolos filter
+  function kartuKelompok(v) {
+    const tampil = [...new Set(v.map(r => grup.get(String(r.id))).filter(Boolean))].sort((a, b) => a.no - b.no);
+    if (!tampil.length) return '<p class="text-sm text-slate-500">Tidak ada kelompok yang berpotensi sama.</p>';
+    return `<div class="space-y-3">${tampil.map(g => `
+      <div class="rounded-2xl border border-amber-300 dark:border-amber-500/40 overflow-hidden">
+        <p class="px-4 py-2 bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-sm font-bold">Kelompok ${g.no} • ${g.isi.length} input dari ${new Set(g.isi.map(r => r.siswa_id)).size} siswa</p>
+        ${g.isi.map((r, i) => `<div class="px-4 py-3 flex items-start justify-between gap-3 border-t border-slate-200 dark:border-slate-800">
+          <div class="min-w-0 break-words">
+            <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}${i === 0 ? ' <span class="ml-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px]">Input pertama</span>' : ''}</p>
+            <p class="text-xs text-slate-600 dark:text-slate-300">${esc(r.sekolah)} • Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')}/RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
+            <p class="text-xs text-slate-500">Diinput <b>${esc(r.siswa_nama)}</b>${r.siswa_kelas ? ' (' + esc(r.siswa_kelas) + ')' : ''} • ${esc(fmtD(r.created_at))}</p>
+          </div>${tombolHapus(r)}
+        </div>`).join('')}
+      </div>`).join('')}</div>`;
+  }
+  function pasangHapus(body) {
     body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
       const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (diinput ${esc(row.siswa_nama)}) akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
@@ -3640,6 +3659,32 @@ function renderTargetAdmin(container) {
       try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); load(); }
       catch (err) { rpcFail('Gagal menghapus target', err); }
     });
+  }
+  function draw() {
+    wrap.querySelectorAll('[data-mode]').forEach(b => {
+      const on = (b.dataset.mode === 'kelompok') === kelompok;
+      ['bg-indigo-500', 'text-white'].forEach(c => b.classList.toggle(c, on));
+      ['bg-slate-200', 'dark:bg-slate-700', 'text-slate-800', 'dark:text-slate-100'].forEach(c => b.classList.toggle(c, !on));
+    });
+    const body = wrap.querySelector('#tgBody'), info = wrap.querySelector('#tgInfo');
+    if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    isiFilter();
+    susunKelompok();
+    const v = visible();
+    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '');
+    if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
+    if (kelompok) { body.innerHTML = kartuKelompok(v); pasangHapus(body); return; }
+    body.innerHTML = `<table class="grid-table text-sm min-w-full">
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
+        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2"></th>
+      </tr></thead>
+      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr>
+        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
+        <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
+        <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
+        <td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>
+      </tr>`).join('')}</tbody></table>`;
+    pasangHapus(body);
   }
   async function load() {
     loaded = false; draw();
@@ -3649,6 +3694,7 @@ function renderTargetAdmin(container) {
   }
   wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
   wrap.querySelector('#tgRefresh').onclick = load;
+  wrap.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { kelompok = b.dataset.mode === 'kelompok'; draw(); });
   wrap.querySelectorAll('[data-f]').forEach(sel => sel.onchange = () => {
     pilih[sel.dataset.f] = sel.value;
     FILTER.filter(f => f.induk.includes(sel.dataset.f)).forEach(f => delete pilih[f.id]);  // tingkat di bawahnya diulang
@@ -3671,10 +3717,14 @@ function renderTargetAdmin(container) {
     } catch (err) { rpcFail('Gagal menyimpan. Pastikan setup_target_mirip.sql sudah dijalankan.', err); }
   };
   wrap.querySelector('#tgXlsx').onclick = () => {
-    const v = visible();
+    let v = visible();
+    if (kelompok) {   // mode kelompok: unduh anggota kelompok yang tampil, berurutan
+      const t = new Set(v.map(r => grup.get(String(r.id))).filter(Boolean));
+      v = [...t].sort((a, b) => a.no - b.no).flatMap(g => g.isi);
+    }
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan']]
-      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r)]));
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '']));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
   };
   container.replaceChildren(wrap);
@@ -3815,7 +3865,7 @@ function viewWali() {
     if (kelasSel) v = v.filter(s => key(s.kelas) === key(kelasSel));
     if (belumSaja) v = v.filter(s => s.targets.length < Math.max(1, targetMin()));
     const qq = q.trim().toLowerCase();
-    if (qq) v = v.filter(s => (s.nama + ' ' + s.targets.map(t => [t.nama, t.sekolah, t.desa, t.kecamatan].join(' ')).join(' ')).toLowerCase().includes(qq));
+    if (qq) v = v.filter(s => (s.nama + ' ' + s.targets.map(t => [t.nama, t.sekolah, t.desa, t.dusun, t.kecamatan].join(' ')).join(' ')).toLowerCase().includes(qq));
     return v;
   }
   function stat(label, val, tone) {
@@ -3841,7 +3891,7 @@ function viewWali() {
         ${s.targets.length ? `<div class="mt-3 space-y-2">${s.targets.map(t => `
           <div class="pl-3 border-l-2 border-emerald-300 dark:border-emerald-500/40">
             <p class="text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">${esc(t.nama)} <span class="font-normal text-slate-500">— ${esc(t.sekolah)}</span></p>
-            <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(t.desa || '-')} • RT ${esc(t.rt || '-')} / RW ${esc(t.rw || '-')} • Kec. ${esc(t.kecamatan || '-')} • ${esc(fmtD(t.created_at))}</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(t.desa || '-')} • Dusun ${esc(t.dusun || '-')} • RT ${esc(t.rt || '-')} / RW ${esc(t.rw || '-')} • Kec. ${esc(t.kecamatan || '-')} • ${esc(fmtD(t.created_at))}</p>
             ${miripHtml(t, false)}
           </div>`).join('')}</div>` : ''}
       </div>`).join('');
@@ -3863,9 +3913,9 @@ function viewWali() {
   wrap.querySelector('#wXlsx').onclick = () => {
     const v = filtered(students()).filter(s => s.targets.length);
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan']];
+    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan']];
     let n = 0;
-    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t)])));
+    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t)])));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_Kelas_${kelasList.join('_').replace(/[\\\/:*?"<>|\s]/g, '-')}.xlsx`);
   };
   document.getElementById('app').replaceChildren(wrap);
