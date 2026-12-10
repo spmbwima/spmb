@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b2b4f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PDP Wima">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="152x152" href="assets/icons/icon-152.png">
+<link rel="apple-touch-icon" sizes="167x167" href="assets/icons/icon-167.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16.png">
+<script src="pwa.js" defer></script>
+<title>Menu Utama — PORTAL DATA DAN PENILAIAN SMK WIDYA MANDALA TAMBAK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=23">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="pwa-offline.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-client.js?v=3"></script>
+<script src="akses-guard.js?v=12"></script>
+<script src="rpp-launcher.js"></script>
+<script src="spmb-launcher.js?v=3"></script>
+<script src="pengingat-kepsek.js?v=4"></script>
+<script src="pengumuman-kepsek.js?v=2"></script>
+<script src="dashboard-kepsek.js?v=8"></script>
+<script src="bottomnav.js?v=22" defer></script>
+<script src="ijin-notif.js?v=2" defer></script>
+<script src="foto-profil.js?v=4" defer></script>
+<script src="pengingat-guru.js?v=4" defer></script>
+<script src="sambutan-guru.js?v=2"></script>
+<script src="disiplin-saya.js?v=2"></script>
+<script src="penilaian-saya.js?v=2"></script>
+<style>
+  body { background: var(--bg); min-height: 100vh; }
+
+  /* ===== Kerangka: sidebar kiri (desktop) + konten ===== */
+  .pt-shell { display: flex; min-height: 100vh; }
+  .pt-side { width: 264px; flex-shrink: 0; background: var(--sidebar-bg); color: var(--sidebar-ink); display: flex; flex-direction: column; padding: 18px 14px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .pt-side__brand { display: flex; align-items: center; gap: 11px; padding: 8px 8px 18px; margin-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .pt-side__brand img { width: 40px; height: 40px; object-fit: contain; padding: 5px; background: #fff; border-radius: 11px; flex-shrink: 0; }
+  .pt-side__brand b { display: block; font-family: var(--font-display); font-size: 12.5px; line-height: 1.3; color: #fff; letter-spacing: -.005em; }
+  .pt-side__label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--sidebar-ink-dim); padding: 0 10px; margin: 16px 0 6px; }
+  .pt-nav { display: flex; flex-direction: column; gap: 2px; }
+  .pt-nav a { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 10px; color: var(--sidebar-ink); font-size: 13.5px; font-weight: 600; transition: background .15s, color .15s; }
+  .pt-nav a i, .pt-nav a svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--sidebar-ink-dim); transition: color .15s; }
+  .pt-nav a:hover { background: rgba(255,255,255,.06); color: #fff; }
+  .pt-nav a:hover i, .pt-nav a:hover svg { color: var(--sidebar-active-accent); }
+  .pt-nav a.is-active { background: var(--sidebar-active-bg); color: #fff; box-shadow: inset 3px 0 0 var(--sidebar-active-accent); }
+  .pt-nav a.is-active i, .pt-nav a.is-active svg { color: var(--sidebar-active-accent); }
+  .pt-side__foot { margin-top: auto; padding: 16px 10px 4px; font-size: 11px; color: var(--sidebar-ink-dim); line-height: 1.5; }
+
+  .pt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  /* ===== Topbar ===== */
+  .pt-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 28px; background: rgba(255,255,255,.92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  .pt-top__left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .pt-top__logo { display: none; width: 34px; height: 34px; object-fit: contain; }
+  .pt-top__title { font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pt-top__sub { font-size: 11.5px; color: var(--ink-soft); }
+  .pt-top__right { display: flex; align-items: center; gap: 14px; }
+  .pt-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--primary-tint); color: var(--primary-dim); font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .pt-chip i, .pt-chip svg { width: 14px; height: 14px; }
+  .portal__user { display: flex; align-items: center; gap: 10px; text-align: right; font-size: 13px; }
+  .portal__user .pt-who { line-height: 1.25; }
+  .portal__user #userName { font-weight: 700; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pt-logout { display: inline-flex; align-items: center; gap: 5px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink-soft); font-size: 12px; font-weight: 700; transition: all .15s; }
+  .pt-logout:hover { color: var(--danger); border-color: var(--danger-border); background: var(--danger-tint); }
+
+  /* ===== Konten ===== */
+  .pt-content { padding: 24px 28px 48px; max-width: 1180px; width: 100%; margin: 0 auto; }
+
+  .pt-hero { position: relative; overflow: hidden; border-radius: 20px; color: #fff; padding: 26px 28px; background: linear-gradient(120deg, #1e40af 0%, #2563eb 55%, #4f46e5 100%); box-shadow: var(--shadow-md); display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+  .pt-hero::before, .pt-hero::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
+  .pt-hero::before { width: 280px; height: 280px; right: -70px; top: -120px; background: radial-gradient(circle, rgba(255,255,255,.22), transparent 70%); }
+  .pt-hero::after { width: 200px; height: 200px; right: 160px; bottom: -120px; background: radial-gradient(circle, rgba(147,197,253,.35), transparent 70%); }
+  .pt-hero > * { position: relative; z-index: 1; }
+  /* Motif dekoratif kartu sambutan: arsir miring halus + kawung tipis (tone-on-tone). */
+  .pt-hero > .pt-hero__motif { position: absolute; inset: 0; z-index: 0; pointer-events: none; border-radius: inherit; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22100%%22 height=%22100%%22%3E%3Cdefs%3E%3Cpattern id=%22a%22 width=%225%22 height=%225%22 patternUnits=%22userSpaceOnUse%22 patternTransform=%22rotate(45)%22%3E%3Cpath d=%22M0 2.5H5%22 stroke=%22%23fff%22 stroke-opacity=%22.07%22 stroke-width=%221%22/%3E%3C/pattern%3E%3Cpattern id=%22k%22 width=%2234%22 height=%2234%22 patternUnits=%22userSpaceOnUse%22%3E%3Cg fill=%22none%22 stroke=%22%23fff%22 stroke-opacity=%22.055%22 stroke-width=%221%22%3E%3Ccircle cx=%2217%22 cy=%2217%22 r=%2211%22/%3E%3Cpath d=%22M0 6a6 6 0 0 0 6-6M28 0a6 6 0 0 0 6 6M34 28a6 6 0 0 0-6 6M6 34a6 6 0 0 0-6-6%22/%3E%3Ccircle cx=%2217%22 cy=%2217%22 r=%224%22/%3E%3C/g%3E%3C/pattern%3E%3C/defs%3E%3Crect width=%22100%%22 height=%22100%%22 fill=%22url(%23a)%22/%3E%3Crect width=%22100%%22 height=%22100%%22 fill=%22url(%23k)%22/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+  /* Foto profil besar di kartu sambutan (klik = Edit Profil) */
+  .pt-foto { position: relative; flex-shrink: 0; width: 112px; height: 112px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; box-shadow: 0 0 0 4px rgba(255,255,255,.22), 0 10px 24px rgba(15,23,42,.35); transition: box-shadow .15s ease, transform .15s ease; }
+  .pt-foto:hover { box-shadow: 0 0 0 4px rgba(255,255,255,.5), 0 12px 28px rgba(15,23,42,.4); transform: translateY(-1px); }
+  .pt-foto:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .pt-foto .fp-av { width: 100%; height: 100%; font-size: 44px; border: 0; background-origin: border-box; background-size: cover; background-position: center; background-repeat: no-repeat; }
+  .pt-foto__edit { position: absolute; right: 2px; bottom: 2px; width: 32px; height: 32px; border-radius: 50%; background: #fff; color: #1d4ed8; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(15,23,42,.35); }
+  .pt-foto__edit svg, .pt-foto__edit i { width: 16px; height: 16px; }
+  .pt-hero__teks { flex: 1; min-width: 0; }
+  /* Banner mode Anime: satu warna cokelat gelap polos, aksen amber */
+  .pt-hero--anime { background: #3b2a1e; }
+  .pt-hero--anime::before, .pt-hero--anime::after { background: none; }
+  .pt-hero--anime .pt-hero__date, .pt-hero--anime .pt-hero__ta span { color: #fbbf24; }
+  .pt-hero--anime .pt-hero__sub { color: #e7d9c8; }
+  .pt-hero__date { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #bfdbfe; }
+  .pt-hero__hello { font-family: var(--font-display); font-size: 27px; font-weight: 800; letter-spacing: -.02em; margin: 4px 0 4px; }
+  .pt-hero__sub { font-size: 13.5px; color: #dbeafe; margin: 0; }
+  .pt-hero__ta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 12px 18px; border-radius: 14px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); text-align: right; }
+  .pt-hero__ta span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #bfdbfe; }
+  .pt-hero__ta b { font-family: var(--font-display); font-size: 18px; font-weight: 800; }
+
+  .pt-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+  .pt-hero__disp { flex-basis: 100%; flex-wrap: wrap; gap: 8px; }
+  .pt-hero__disp:not([style*="none"]) { display: flex; }
+  .pt-stat { display: flex; align-items: center; gap: 14px; padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+  .pt-stat__ic { width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .pt-stat__ic i, .pt-stat__ic svg { width: 22px; height: 22px; }
+  .pt-stat__v { font-family: var(--font-display); font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; word-break: break-word; }
+  .pt-stat__v--txt { font-size: 17px; line-height: 1.25; }
+  .pt-stat__l { font-size: 12.5px; color: var(--ink-soft); font-weight: 600; margin-top: 2px; }
+  .c-biru { background: var(--primary-tint-strong); color: var(--primary-dim); }
+  .c-hijau { background: var(--success-tint); color: var(--success); }
+  .c-ungu { background: var(--accent-tint); color: var(--accent); }
+  .c-merah { background: var(--danger-tint); color: var(--danger); }
+  .c-abu { background: var(--surface-tint-strong); color: var(--ink-soft); }
+  .c-oranye { background: #fff7ed; color: #ea580c; }
+
+  .pt-sec { display: flex; align-items: center; gap: 10px; margin: 28px 2px 14px; font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+  .pt-sec::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+  /* Rekap presensi hari ini (khusus Kepala Sekolah) */
+  .rp-sec { flex-wrap: wrap; row-gap: 4px; }
+  .rp-sec .gth-sub { order: 0; }
+  .rp-sec::after { order: 1; min-width: 20px; }
+  .rp-sec .rp-lihat { order: 2; font-family: var(--font-body, inherit); font-size: 12.5px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+  .rp-sec .rp-lihat i, .rp-sec .rp-lihat svg { width: 14px; height: 14px; }
+  .rp-grid.stat-grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  @media (max-width: 700px) { .rp-grid.stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  /* Guru tidak hadir hari ini (guru & staf) */
+  .gth-n { font-family: var(--font-body, inherit); font-size: 12px; font-weight: 800; padding: 2px 10px; border-radius: 999px; background: var(--danger-tint); color: var(--danger); }
+  .gth-n--nol { background: var(--success-tint); color: var(--success); }
+  .gth-tgl { font-family: var(--font-body, inherit); font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+  .gth-sub { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--font-body, inherit); }
+  .gth-sub .gth-n { order: 1; } .gth-sub .gth-tgl { order: 2; } .gth-sep { display: none; order: 2; color: var(--ink-faint); font-weight: 800; }
+  @media (max-width: 700px) {
+    .gth-sec { flex-wrap: wrap; row-gap: 4px; }
+    .gth-sec .gth-jd { order: 1; }
+    .gth-sec::after { order: 2; }
+    .gth-sec .gth-sub { order: 3; flex-basis: 100%; }
+    .gth-sub .gth-tgl { order: 1; } .gth-sep { display: inline; order: 2; } .gth-sub .gth-n { order: 3; }
+  }
+  .gth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .gth-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); min-width: 0; }
+  .gth-av { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 800; font-size: 15px; background: var(--primary-tint-strong); color: var(--primary-dim); }
+  .gth-av--foto { background-size: cover; background-position: center top; background-repeat: no-repeat; color: transparent; font-size: 0; }
+  .gth-nm { font-size: 14px; font-weight: 700; line-height: 1.3; word-break: break-word; }
+  .gth-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+  .gth-b { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+  .gth-b--sakit { background: var(--danger-tint); color: var(--danger); }
+  .gth-b--ijin { background: #fff7ed; color: #ea580c; }
+  .gth-b--dl { background: var(--primary-tint-strong); color: var(--primary-dim); }
+  .gth-b--tl { background: #eef2ff; color: #4338ca; }
+  .gth-kosong { padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); font-size: 13.5px; color: var(--ink-soft); font-weight: 600; }
+
+  .pt-mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .pt-mod { display: flex; align-items: flex-start; gap: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); transition: transform .15s, box-shadow .15s, border-color .15s; }
+  .pt-mod:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--primary-soft); }
+  .pt-mod__ic { width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .pt-mod__ic i, .pt-mod__ic svg { width: 22px; height: 22px; }
+  .pt-mod__t { font-family: var(--font-display); font-size: 15px; font-weight: 800; letter-spacing: -.01em; display: flex; align-items: center; gap: 6px; }
+  .pt-mod__t i, .pt-mod__t svg { width: 14px; height: 14px; color: var(--ink-faint); opacity: 0; transform: translateX(-4px); transition: all .15s; }
+  .pt-mod:hover .pt-mod__t i, .pt-mod:hover .pt-mod__t svg { opacity: 1; transform: none; color: var(--primary); }
+  .pt-mod__d { font-size: 12.5px; color: var(--ink-soft); line-height: 1.5; margin-top: 3px; }
+  /* Kartu bergambar (GuruMalasMasakini) — tampil beda dari kartu ikon biasa */
+  /* Pilihan tampilan kartu: Ikon / Anime (disimpan per akun di database) */
+  .tm-sw { order: 2; display: inline-flex; padding: 3px; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; font-family: var(--font-body, inherit); }
+  .tm-sw button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--ink-soft); font: 700 12px/1 inherit; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+  .tm-sw button i, .tm-sw button svg { width: 13px; height: 13px; }
+  .tm-sw button[aria-pressed="true"] { background: var(--primary, #0d9488); color: #fff; }
+  .pt-mod--img { flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; position: relative; }
+  .pt-mod--baru { background: #fffbeb; border: 2px solid #fbbf24; }
+  .pt-mod--baru:hover { border-color: #f59e0b; box-shadow: 0 10px 24px -10px rgba(245,158,11,.55); }
+  .pt-mod__img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: #fff; border-bottom: 1px solid var(--border); }
+  .pt-mod--baru .pt-mod__img { border-bottom: 2px dashed #fcd34d; }
+  .pt-mod__body { padding: 10px 14px 13px; }
+  .pt-mod--baru .pt-mod__t { color: #78350f; }
+
+  .pt-mod__badge { position: absolute; top: 8px; right: 8px; background: #f59e0b; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,.18); }
+
+  .pt-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+  .pt-tt { grid-column: 1 / -1; }
+  .pt-tt__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .pt-tt__col { background: var(--surface-tint); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .pt-tt__t { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 10px; }
+  .pt-tt__t i, .pt-tt__t svg { width: 15px; height: 15px; color: var(--primary); }
+  @media (max-width: 900px) { .pt-tt__grid { grid-template-columns: 1fr; } }
+  .pt-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 18px 20px; }
+  .pt-panel__h { font-family: var(--font-display); font-size: 15px; font-weight: 800; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+  .pt-panel__h i, .pt-panel__h svg { width: 17px; height: 17px; color: var(--primary); }
+  .pt-empty { font-size: 13px; color: var(--ink-faint); padding: 6px 0; }
+
+  .pt-bar { display: grid; grid-template-columns: 74px 1fr 44px; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; }
+  .pt-bar__l { font-weight: 700; color: var(--ink); }
+  .pt-bar__t { height: 10px; border-radius: 999px; background: var(--surface-tint-strong); overflow: hidden; }
+  .pt-bar__f { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--primary-soft), var(--primary)); transition: width .7s ease; }
+  .pt-bar__n { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+  .pt-list { margin: 0; padding: 0; list-style: none; }
+  .pt-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .pt-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+  .pt-list li:first-child { padding-top: 0; }
+  .pt-list b { font-weight: 700; }
+  .pt-tag { padding: 3px 10px; border-radius: 999px; background: var(--primary-tint); color: var(--primary-dim); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+
+  .portal__foot { text-align: center; font-size: 11.5px; color: var(--ink-faint); margin-top: 40px; }
+
+  /* ===== Layar sempit / HP: sidebar disembunyikan, menu pindah ke bar bawah (bottomnav.js) ===== */
+  @media (max-width: 1100px) { .pt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pt-cols { grid-template-columns: 1fr; } }
+  @media (max-width: 860px) {
+    .pt-side { display: none; }
+    .pt-top { padding: 10px 14px; }
+    .pt-top__logo { display: block; }
+    .pt-top__title { font-size: 15px; }
+    .pt-chip, .pt-logout span, .portal__user .pt-who { display: none; }
+    .pt-logout { padding: 8px; }
+    .pt-content { padding: 16px 14px 28px; }
+    .pt-hero { padding: 20px 18px; border-radius: 18px; }
+    .pt-foto { width: 88px; height: 88px; }
+    .pt-foto .fp-av { font-size: 34px; }
+    .pt-hero__teks { flex-basis: calc(100% - 110px); }
+    .pt-hero__hello { font-size: 22px; }
+    .pt-hero__ta { align-items: flex-start; text-align: left; width: 100%; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 14px; }
+    .pt-hero__ta b { font-size: 15px; }
+    .pt-stats { gap: 10px; margin-top: 14px; }
+    .pt-stat { padding: 13px; gap: 11px; }
+    .pt-stat__ic { width: 40px; height: 40px; border-radius: 11px; }
+    .pt-stat__v { font-size: 21px; }
+    .pt-stat__v--txt { font-size: 14px; }
+    .pt-stat__l { font-size: 11.5px; }
+    /* Modul di HP: kotak ikon 3 kolom, seperti menu aplikasi data sekolah */
+    .pt-mods { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .pt-mod { flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 14px 6px; }
+    .pt-mod__d, .pt-mod__t i, .pt-mod__t svg { display: none; }
+    .pt-mod__t { font-size: 12px; justify-content: center; line-height: 1.25; }
+    .pt-mod__ic { width: 48px; height: 48px; }
+    .pt-mod--img { padding: 0; gap: 0; align-items: stretch; }
+    .pt-mod--img .pt-mod__body { padding: 6px 4px 9px; }
+    .pt-mod__badge { top: 4px; right: 4px; font-size: 8px; padding: 2px 6px; }
+    .pt-bar { grid-template-columns: 64px 1fr 38px; }
+  }
+  @media (max-width: 380px) { .pt-mods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+
+<div class="pt-shell">
+
+  <!-- ===== Sidebar (desktop) ===== -->
+  <aside class="pt-side" id="side">
+    <div class="pt-side__brand">
+      <img src="assets/logo.png" alt="Logo SMK Widya Mandala Tambak">
+      <div><b>PORTAL DATA DAN PENILAIAN</b><b style="font-weight:600;color:var(--sidebar-ink-dim);font-size:11px;">SMK Widya Mandala Tambak</b></div>
+    </div>
+    <nav class="pt-nav" id="sideNav"></nav>
+    <div class="pt-side__foot">© <span id="year"></span> SMK Widya Mandala Tambak<br>developed by Hanif Shohibul A.</div>
+  </aside>
+
+  <div class="pt-main">
+    <!-- ===== Topbar ===== -->
+    <header class="pt-top">
+      <div class="pt-top__left">
+        <img class="pt-top__logo" src="assets/logo.png" alt="">
+        <div style="min-width:0;">
+          <div class="pt-top__title">Menu Utama</div>
+          <div class="pt-top__sub" id="metaTa">Banyumas</div>
+        </div>
+      </div>
+      <div class="pt-top__right">
+        <span class="pt-chip" id="taChip" style="display:none;"><i data-lucide="calendar-days"></i><span id="taChipTxt"></span></span>
+        <div class="portal__user">
+          <div class="pt-who"><div id="userName">Memuat...</div><div id="userRole" style="font-size:11.5px;color:var(--ink-soft);"></div></div>
+          <a href="#" class="pt-logout" id="logoutBtn" title="Keluar"><i data-lucide="log-out" style="width:15px;height:15px;"></i><span>Keluar</span></a>
+        </div>
+      </div>
+    </header>
+
+    <!-- ===== Konten ===== -->
+    <main class="pt-content">
+      <section class="pt-hero">
+        <span class="pt-hero__motif" aria-hidden="true"></span>
+        <button type="button" class="pt-foto" id="ptFotoBtn" title="Edit profil" aria-label="Edit foto & data profil" data-profil-saya="1" style="display:none;">
+          <span class="fp-av" id="ptFoto" aria-hidden="true"></span>
+          <span class="pt-foto__edit" aria-hidden="true"><i data-lucide="camera"></i></span>
+        </button>
+        <div class="pt-hero__teks">
+          <div class="pt-hero__date" id="tgl"></div>
+          <h1 class="pt-hero__hello" id="hello">Selamat datang</h1>
+          <p class="pt-hero__sub" id="heroSub">Pilih modul aplikasi yang ingin kamu buka.</p>
+        </div>
+        <div class="pt-hero__ta" id="heroTa" style="display:none;"><span>Tahun Ajaran Aktif</span><b id="heroTaTxt"></b></div>
+        <div class="pt-hero__disp" id="dsWadah" style="display:none;"></div>
+      </section>
+
+      <div class="pt-stats" id="stats"></div>
+
+      <div class="pt-sec rp-sec" id="secRp" style="display:none;"><span>Rekap Presensi Hari Ini</span><span class="gth-sub"><span class="gth-tgl" id="rpTgl"></span></span><a href="presensi.html#rekap" class="btn-small rp-lihat">Lihat detail <i data-lucide="arrow-right"></i></a></div>
+      <div id="rpWadah"></div>
+
+      <div class="pt-sec gth-sec" id="secGth" style="display:none;"><span class="gth-jd">Guru &amp; Staf Tidak Hadir Hari Ini</span><span class="gth-sub"><span class="gth-n" id="gthN"></span><span class="gth-sep" aria-hidden="true">·</span><span class="gth-tgl" id="gthTgl"></span></span></div>
+      <div id="gthWadah"></div>
+
+      <div class="pt-sec" id="secPeng" style="display:none;">Pengumuman Sekolah</div>
+      <div id="pkPengWadah"></div>
+
+      <div class="pt-sec" id="secDk" style="display:none;">Pantauan Progres Guru</div>
+      <div id="dkWadah"></div>
+
+      <div class="pt-sec"><span>Modul Aplikasi</span>
+        <div class="tm-sw" id="tmSw" role="group" aria-label="Tampilan kartu aplikasi">
+          <button type="button" data-tm="ikon" aria-pressed="false"><i data-lucide="layout-grid"></i>Ikon</button>
+          <button type="button" data-tm="anime" aria-pressed="true"><i data-lucide="sparkles"></i>Anime</button>
+        </div>
+      </div>
+      <div class="pt-mods" id="grid"></div>
+
+      <div class="pt-sec" id="secInfo" style="display:none;">Ringkasan</div>
+      <div class="pt-cols" id="panels"></div>
+
+      <div class="panel-note" id="note" style="display:none;margin-top:22px;"></div>
+
+      <div class="portal__foot">© <span id="year2"></span> PORTAL DATA DAN PENILAIAN SMK WIDYA MANDALA TAMBAK · developed by Hanif Shohibul A.</div>
+    </main>
+  </div>
+</div>
+
+<script>
+  document.getElementById('year').textContent = new Date().getFullYear();
+  document.getElementById('year2').textContent = new Date().getFullYear();
+  document.getElementById('tgl').textContent = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  // Daftar modul — dipakai untuk sidebar DAN kotak modul di konten.
+  function daftarModul(admin, kepsek, pengawas) {
+    // Pengawas Sekolah: lihat-saja, hanya modul pemantauan mutu (tanpa Buku Induk, Pelanggaran, Pengaduan, Ijin, Administrasi).
+    if (pengawas) {
+      return [
+        { grup: 'Akademik', href: 'admin.html', warna: 'c-hijau', ikon: 'file-text', judul: 'E-Rapor',
+          desc: 'Lihat kelengkapan nilai, kelas, mata pelajaran dan rekap nilai.' },
+        { grup: 'Akademik', href: 'guru-penugasan.html', warna: 'c-ungu', ikon: 'users-round', judul: 'Guru & Penugasan',
+          desc: 'Lihat data guru, penugasan intrakurikuler, PJ kokurikuler, dan pembina ekstrakurikuler.' },
+        { grup: 'Akademik', href: 'pkl.html', warna: 'c-biru', ikon: 'briefcase-business', judul: 'Nilai PKL',
+          desc: 'Lihat penugasan pembimbing & penguji serta rekap nilai PKL.' },
+        { grup: 'Pembinaan & Mutu', href: 'supervisi-admin.html', warna: 'c-ungu', ikon: 'clipboard-check', judul: 'Supervisi',
+          desc: 'Lihat jadwal dan hasil supervisi akademik guru.' },
+        { grup: 'Pembinaan & Mutu', href: 'kinerja.html', warna: 'c-oranye', ikon: 'award', judul: 'Kinerja Guru',
+          desc: 'Lihat kelengkapan dan status bukti kinerja guru.' },
+        { grup: 'Pembinaan & Mutu', href: 'catatan-pengawas.html', warna: 'c-biru', ikon: 'notebook-pen', judul: 'Catatan Pengawas',
+          desc: 'Tulis hasil kunjungan, temuan, rekomendasi, dan tindak lanjut pembinaan.' }
+      ];
+    }
+    // Kepala sekolah: modul tampilan admin (mode lihat saja), tanpa menu Administrasi.
+    if (kepsek) {
+      var desk = {
+        'Buku Induk': 'Lihat data induk lengkap seluruh siswa, mutasi & kelulusan, serta arsip nilai.',
+        'E-Rapor': 'Lihat kelas, siswa, mapel, nilai, leger dan rapor.',
+        'Nilai PKL': 'Lihat penugasan pembimbing & penguji serta rekap nilai PKL.',
+        'Presensi Siswa': 'Pantau rekap kehadiran siswa per kelas (harian, bulanan, semester) dan unduh PDF. Lihat saja.',
+        'Supervisi': 'Lihat jadwal, form dan hasil supervisi akademik guru.',
+        'Kinerja Guru': 'Cek bukti kinerja yang diajukan guru dan beri jempol.',
+        'Penilaian Rekan': 'Lihat hasil akhir penilaian kinerja, sikap, dan perilaku antarrekan (anonim).',
+        'Ijin & Dinas Luar': 'Lihat pengajuan sakit, ijin dan dinas luar guru & staf.',
+        'Presensi': 'Pantau rekap presensi online guru & staf (harian dan bulanan). Lihat saja.',
+        'Pengaduan Siswa': 'Lihat laporan bullying dan pelanggaran dari siswa beserta nama pelapor (rahasia).'
+      };
+      var hasil = [];
+      daftarModul(true, false, false).filter(function (m) { return m.grup !== 'Administrasi' && (!m.sso || m.sso === 'spmb') && m.href !== 'penyusun-soal.html' && m.href !== 'penugasan-admin.html'; }).forEach(function (m) {
+        if (desk[m.judul]) m.desc = desk[m.judul];
+        hasil.push(m);
+        if (m.judul === 'E-Rapor') {
+          hasil.push({ grup: 'Akademik', href: 'guru-penugasan.html', warna: 'c-ungu', ikon: 'users-round', judul: 'Guru & Penugasan',
+            desc: 'Lihat data guru, penugasan intrakurikuler, PJ kokurikuler, dan pembina ekstrakurikuler.' });
+        }
+      });
+      hasil.push({ grup: 'Pembinaan & Mutu', href: 'catatan-pengawas.html', warna: 'c-biru', ikon: 'notebook-pen', judul: 'Catatan Pengawas',
+        desc: 'Baca hasil kunjungan, temuan, dan rekomendasi dari Pengawas Sekolah.' });
+      hasil.push({ grup: 'Pembinaan & Mutu', href: 'riwayat-pengingat.html', warna: 'c-oranye', ikon: 'bell-ring', judul: 'Riwayat Pengingat',
+        desc: 'Lihat pengingat yang sudah dikirim ke guru, siapa yang sudah membaca, dan ingatkan lagi.' });
+      hasil.push({ grup: 'Kepegawaian', href: 'disiplin.html', warna: 'c-hijau', ikon: 'fingerprint', judul: 'Rekap Kedisiplinan',
+        desc: 'Lihat rekap kehadiran guru & staf: alpa, terlambat, pulang awal, ijin, sakit, dinas luar, dan predikat.' });
+      return hasil;
+    }
+    return [
+      { grup: 'Data Induk', href: admin ? 'bukuinduk-admin.html' : 'bukuinduk-guru.html', warna: 'c-oranye', ikon: 'book-user', judul: 'Buku Induk',
+        desc: admin ? 'Data induk lengkap seluruh siswa, mutasi & kelulusan, arsip nilai, cetak & Excel.' : 'Lengkapi Buku Induk siswa di kelas yang kamu ampu sebagai wali kelas.' },
+      { grup: 'Akademik', href: admin ? 'admin.html' : 'guru.html', warna: 'c-hijau', ikon: 'file-text', judul: 'E-Rapor',
+        desc: admin ? 'Kelola kelas, siswa, mapel, nilai, leger dan rapor.' : 'Input nilai, tujuan pembelajaran, presensi, ekskul dan cetak rapor.' },
+      admin ? { grup: 'Akademik', href: 'penugasan-admin.html', warna: 'c-ungu', ikon: 'users-round', judul: 'Guru & Penugasan',
+        desc: 'Bagi tugas mengajar, wali kelas, PJ kokurikuler dan pembina ekstrakurikuler; kelola data guru.' } : null,
+      { grup: 'Akademik', href: 'pkl.html', warna: 'c-biru', ikon: 'briefcase-business', judul: 'Nilai PKL',
+        desc: admin ? 'Tunjuk pembimbing & penguji PKL, pantau dan unduh rekap nilai PKL.' : 'Input identitas DUDI, nilai, catatan & presensi PKL, lalu cetak.' },
+      { grup: 'Akademik', href: 'presensi-siswa.html', warna: 'c-hijau', ikon: 'user-check', judul: 'Presensi Siswa',
+        desc: admin ? 'Presensi harian siswa semua kelas, rekap harian/bulanan/semester, cetak PDF, dan sinkron data dari e-Rapor.' : 'Isi presensi siswa semua kelas (sakit, ijin, tanpa keterangan), lalu cetak rekap PDF.' },
+      { grup: 'Akademik', href: '#', sso: true, warna: 'c-ungu', ikon: 'sparkles', judul: 'RPP Maker',
+        desc: 'Susun RPM, LKPD, asesmen, ATP dan Prota/Prosem dengan bantuan AI. Masuk otomatis dari PDP.' },
+      { grup: 'Akademik', href: '#', sso: 'ujian', warna: 'c-biru', ikon: 'monitor-check', judul: 'Asesmen',
+        desc: 'Ujian online. Guru & staf masuk otomatis tanpa login; panitia dan admin masuk dengan akun ujian.' },
+      { grup: 'Akademik', href: '#', sso: 'spmb', warna: 'c-hijau', ikon: 'user-plus', judul: 'SPMB',
+        desc: 'Seleksi penerimaan murid baru. Pilih masuk sebagai Siswa, Wali Kelas (otomatis), Panitia atau Admin (login manual).' },
+      { grup: 'Akademik', href: 'penyusun-soal.html', warna: 'c-biru', ikon: 'list-checks', judul: 'Alat Bantu Penyusun Soal',
+        desc: 'Susun soal format CBT dengan Gemini, lalu unduh Word untuk diunggah ke Asesmen.' },
+      { grup: 'Pembinaan & Mutu', href: admin ? 'supervisi-admin.html' : 'supervisi.html', warna: 'c-ungu', ikon: 'clipboard-check', judul: 'Supervisi',
+        desc: admin ? 'Atur jadwal, form dan data supervisi akademik guru.' : 'Lihat jadwal, isi form supervisi, dan jawab wawancara supervisi.' },
+      { grup: 'Pembinaan & Mutu', href: 'kinerja.html', warna: 'c-oranye', ikon: 'award', judul: admin ? 'Kinerja Guru' : 'Kinerja Saya',
+        desc: admin ? 'Pantau bukti kinerja guru, cek dan beri jempol.' : 'Ajukan bukti perangkat, pembelajaran, penilaian dan tugas tambahan ke Kepala Sekolah.' },
+      { grup: 'Pembinaan & Mutu', href: 'penilaian-rekan.html', warna: 'c-ungu', ikon: 'users', judul: 'Penilaian Rekan',
+        desc: admin ? 'Buka/tutup penilaian, acak penilai, dan pantau progres. Jawaban anonim.' : 'Nilai kinerja, sikap, dan perilaku rekan secara anonim.' },
+      { grup: 'Pembinaan & Mutu', href: 'pelanggaran.html', warna: 'c-merah', ikon: 'shield-alert', judul: 'Catatan Pelanggaran',
+        desc: 'Telusuri catatan pelanggaran siswa dari aplikasi CP, per kelas.' },
+      admin ? { grup: 'Pembinaan & Mutu', href: 'pengaduan.html', warna: 'c-merah', ikon: 'megaphone', judul: 'Pengaduan Siswa',
+        desc: 'Terima laporan bullying & pelanggaran dari siswa (nama pelapor wajib, hanya terlihat admin & kepsek), beri tanggapan.' } : null,
+      { grup: 'Kepegawaian', href: 'presensi.html', warna: 'c-hijau', ikon: 'map-pin', judul: 'Presensi',
+        desc: admin ? 'Atur jadwal, lokasi, dan pantau rekap presensi online guru & staf.' : 'Presensi datang & pulang dengan foto selfie dan lokasi.' },
+      { grup: 'Kepegawaian', href: 'ijin.html', warna: 'c-biru', ikon: 'calendar-off', judul: 'Ijin & Dinas Luar',
+        desc: admin ? 'Pantau pengajuan sakit, ijin dan dinas luar guru & staf yang masuk ke Rekap Absen.' : 'Ajukan sakit, ijin atau dinas luar. Otomatis tercatat di Rekap Absen.' },
+      admin ? { grup: 'Kepegawaian', href: 'predikat-guru.html', warna: 'c-ungu', ikon: 'award', judul: 'Predikat Guru & Staf',
+        desc: 'Lihat predikat kedisiplinan (finger & online) dan nilai penilaian rekan semua guru & staf, serta atur mana yang tampil di kartu guru.' } : null,
+      { grup: 'Lainnya', href: 'https://shohibularham-28.github.io/gurumalas/', luar: true, warna: 'c-oranye', ikon: 'file-spreadsheet', judul: 'GuruMalasMasakini',
+        gambar: 'assets/gurumalas.webp', badge: 'BARU',
+        desc: 'Aplikasi GuruMalasMasakini. Terbuka di tab baru.' }
+    ].filter(Boolean).concat(!admin ? [
+      { grup: 'Bantuan', href: 'panduan-pdp.html', warna: 'c-abu', ikon: 'book-open', judul: 'Panduan PDP',
+        desc: 'Petunjuk penggunaan PDP untuk guru dan staf (PDF).' }
+    ] : []).concat(admin ? [
+      { grup: 'Administrasi', href: 'pengaturan-admin.html', warna: 'c-biru', ikon: 'settings', judul: 'Pengaturan Sekolah',
+        desc: 'Profil sekolah, tahun ajaran, naik kelas & kelulusan, slideshow login.' },
+      { grup: 'Administrasi', href: 'https://wima15.github.io/rekap-presensi/', luar: true, warna: 'c-hijau', ikon: 'fingerprint', judul: 'Rekap Absen Fingerprint',
+        desc: 'Rekap kehadiran guru & staf dari mesin fingerprint, termasuk ijin yang diajukan di pdp. Terbuka di tab baru.' }
+    ] : []);
+  }
+
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('[data-kunci]') : null;
+    if (a) { e.preventDefault(); alert('Aplikasi dikunci.\n' + a.getAttribute('data-kunci')); }
+  });
+
+  function renderSidebar(mods) {
+    var h = '<div class="pt-nav"><a class="is-active" href="portal.html"><i data-lucide="layout-dashboard"></i>Beranda</a></div>';
+    var grupTerakhir = '';
+    mods.forEach(function (m) {
+      if (m.grup !== grupTerakhir) {
+        if (grupTerakhir) h += '</div>';
+        h += '<div class="pt-side__label">' + esc(m.grup) + '</div><div class="pt-nav">';
+        grupTerakhir = m.grup;
+      }
+      if (m.kunci) { h += '<a href="#" data-kunci="' + esc(m.kunci) + '" style="opacity:.55;"><i data-lucide="lock"></i>' + esc(m.judul) + '</a>'; return; }
+      h += '<a href="' + m.href + '"' + (m.sso ? ' data-sso="' + (m.sso === 'ujian' ? 'ujian' : (m.sso === 'spmb' ? 'spmb' : 'rpp')) + '"' : '') + (m.luar || m.chrome ? ' target="_blank" rel="noopener"' : '') + (m.chrome ? ' data-chrome="1"' : '') + '><i data-lucide="' + m.ikon + '"></i>' + esc(m.judul) + '</a>';
+    });
+    if (grupTerakhir) h += '</div>';
+    document.getElementById('sideNav').outerHTML = '<div id="sideNav">' + h + '</div>';
+  }
+
+  // Gambar kartu per aplikasi (400x267, WebP). Judul tanpa gambar memakai kartu ikon biasa.
+  var GAMBAR_KARTU = {
+    'E-Rapor': 'assets/kartu/e-rapor.webp',
+    'Buku Induk': 'assets/kartu/buku-induk.webp',
+    'Nilai PKL': 'assets/kartu/nilai-pkl.webp',
+    'RPP Maker': 'assets/kartu/rpp-maker.webp',
+    'Supervisi': 'assets/kartu/supervisi.webp',
+    'Catatan Pelanggaran': 'assets/kartu/catatan-pelanggaran.webp',
+    'Presensi': 'assets/kartu/presensi.webp',
+    'Ijin & Dinas Luar': 'assets/kartu/ijin-dinas-luar.webp',
+    'Asesmen': 'assets/kartu/asesmen.webp',
+    'Guru & Penugasan': 'assets/kartu/guru-penugasan.webp',
+    'Pengaduan Siswa': 'assets/kartu/pengaduan-siswa.webp',
+    'Pengaturan Sekolah': 'assets/kartu/pengaturan-sekolah.webp',
+    'Predikat Guru & Staf': 'assets/kartu/predikat-guru.webp',
+    'Rekap Absen Fingerprint': 'assets/kartu/rekap-fingerprint.webp',
+    'Rekap Kedisiplinan': 'assets/kartu/rekap-fingerprint.webp',
+    'Catatan Pengawas': 'assets/kartu/catatan-pengawas.webp',
+    'Riwayat Pengingat': 'assets/kartu/riwayat-pengingat.webp',
+    'Panduan PDP': 'assets/kartu/panduan-pdp.webp',
+    'Alat Bantu Penyusun Soal': 'assets/kartu/penyusun-soal.webp'
+  };
+  var modeKartu = 'anime', modsKini = null; // 'anime' | 'ikon'
+
+  function renderModul(mods) {
+    modsKini = mods;
+    document.getElementById('grid').innerHTML = mods.map(function (m) {
+      if (m.kunci) {
+        return '<a class="pt-mod" href="#" data-kunci="' + esc(m.kunci) + '" style="opacity:.6;cursor:not-allowed;">' +
+          '<div class="pt-mod__ic c-abu"><i data-lucide="lock"></i></div>' +
+          '<div><div class="pt-mod__t">' + esc(m.judul) + ' (dikunci)</div><div class="pt-mod__d">' + esc(m.kunci) + '</div></div></a>';
+      }
+      var gb = modeKartu === 'anime' ? (m.gambar || GAMBAR_KARTU[m.judul]) : null; // mode Ikon: semua kartu (termasuk GuruMalasMasakini) memakai ikon biasa
+      if (gb) {
+        return '<a class="pt-mod pt-mod--img' + (m.badge ? ' pt-mod--baru' : '') + '" href="' + m.href + '"' + (m.sso ? ' data-sso="' + (m.sso === 'ujian' ? 'ujian' : (m.sso === 'spmb' ? 'spmb' : 'rpp')) + '"' : '') + (m.luar || m.chrome ? ' target="_blank" rel="noopener"' : '') + (m.chrome ? ' data-chrome="1"' : '') + '>' +
+          (m.badge ? '<span class="pt-mod__badge">' + esc(m.badge) + '</span>' : '') +
+          '<img class="pt-mod__img" src="' + esc(gb) + '" alt="' + esc(m.judul) + '" loading="lazy">' +
+          '<div class="pt-mod__body"><div class="pt-mod__t">' + esc(m.judul) + '<i data-lucide="arrow-right"></i></div><div class="pt-mod__d">' + esc(m.desc) + '</div></div></a>';
+      }
+      return '<a class="pt-mod" href="' + m.href + '"' + (m.sso ? ' data-sso="' + (m.sso === 'ujian' ? 'ujian' : (m.sso === 'spmb' ? 'spmb' : 'rpp')) + '"' : '') + (m.luar || m.chrome ? ' target="_blank" rel="noopener"' : '') + (m.chrome ? ' data-chrome="1"' : '') + '>' +
+        '<div class="pt-mod__ic ' + m.warna + '"><i data-lucide="' + m.ikon + '"></i></div>' +
+        '<div><div class="pt-mod__t">' + esc(m.judul) + '<i data-lucide="arrow-right"></i></div><div class="pt-mod__d">' + esc(m.desc) + '</div></div></a>';
+    }).join('');
+  }
+
+
+  // ---------- Pilihan tampilan kartu (Ikon / Anime), disimpan di tabel preferensi_tampilan ----------
+  function tandaiSwitch() {
+    var hero = document.querySelector('.pt-hero'); if (hero) hero.classList.toggle('pt-hero--anime', modeKartu === 'anime');
+    document.querySelectorAll('#tmSw button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tm') === modeKartu ? 'true' : 'false'); });
+  }
+  function setModeKartu(mode) {
+    modeKartu = mode;
+    tandaiSwitch();
+    if (modsKini) { renderModul(modsKini); if (window.lucide) lucide.createIcons(); }
+  }
+  async function initTampilan(uid) {
+    tandaiSwitch();
+    var kunciLs = 'pdp_tampilan_' + uid;
+    document.querySelectorAll('#tmSw button').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var mode = b.getAttribute('data-tm');
+        if (mode === modeKartu) return;
+        setModeKartu(mode);
+        try { localStorage.setItem(kunciLs, mode); } catch (e) { /* abaikan */ }
+        try {
+          var r = await supabaseClient.from('preferensi_tampilan').upsert({ user_id: uid, tampilan: mode, diubah_pada: new Date().toISOString() }, { onConflict: 'user_id' });
+          if (r.error) console.warn('Tampilan belum tersimpan di database (jalankan migrasi_tampilan_menu.sql):', r.error.message);
+        } catch (e) { /* tetap tersimpan di perangkat ini */ }
+      });
+    });
+    try {
+      var d = await supabaseClient.from('preferensi_tampilan').select('tampilan').eq('user_id', uid).maybeSingle();
+      var t = d && !d.error && d.data && d.data.tampilan;
+      if ((t === 'ikon' || t === 'anime') && t !== modeKartu) {
+        setModeKartu(t);
+        try { localStorage.setItem(kunciLs, t); } catch (e) { /* abaikan */ }
+      }
+    } catch (e) { /* tabel belum ada: pakai pilihan perangkat */ }
+  }
+
+  function kartuStat(ikon, warna, id, label, teks) {
+    return '<div class="pt-stat"><div class="pt-stat__ic ' + warna + '"><i data-lucide="' + ikon + '"></i></div>' +
+      '<div style="min-width:0;"><div class="pt-stat__v' + (teks ? ' pt-stat__v--txt' : '') + '" id="' + id + '">…</div><div class="pt-stat__l">' + label + '</div></div></div>';
+  }
+  function isiStat(id, nilai) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = (nilai === null || nilai === undefined) ? '—' : (typeof nilai === 'number' ? nilai.toLocaleString('id-ID') : nilai);
+  }
+  // Hitung baris tanpa mengunduh datanya; gagal/ditolak RLS -> null (tampil "—").
+  async function hitung(q) {
+    try { var r = await q; return r.error ? null : r.count; } catch (e) { return null; }
+  }
+  function cnt(tabel) { return supabaseClient.from(tabel).select('id', { count: 'exact', head: true }); }
+
+  // ---------- Ringkasan ADMIN ----------
+  async function muatAdmin(ta, labelPeran) {
+    labelPeran = labelPeran || 'Admin';
+    document.getElementById('stats').innerHTML =
+      kartuStat('graduation-cap', 'c-biru', 'stSiswa', 'Siswa Aktif') +
+      kartuStat('users', 'c-hijau', 'stGuru', 'Guru') +
+      kartuStat('school', 'c-ungu', 'stKelas', 'Kelas / Rombel') +
+      kartuStat('book-open', 'c-oranye', 'stMapel', 'Mata Pelajaran');
+    document.getElementById('heroSub').textContent = labelPeran === 'Admin' ? 'Ringkasan data sekolah dan akses cepat ke seluruh modul.' : 'Ringkasan data sekolah.';
+    if (window.lucide) lucide.createIcons();
+
+    isiStat('stSiswa', await hitung(cnt('siswa').eq('status', 'aktif')));
+    isiStat('stGuru', await hitung(cnt('profiles').eq('role', 'guru')));
+    var kelasRes = null;
+    try { kelasRes = await supabaseClient.from('kelas').select('id, tingkat'); } catch (e) { /* abaikan */ }
+    var kelas = kelasRes && !kelasRes.error ? (kelasRes.data || []) : null;
+    isiStat('stKelas', kelas ? kelas.length : null);
+    isiStat('stMapel', await hitung(cnt('mata_pelajaran')));
+
+    // Siswa per tingkat (tahun ajaran aktif)
+    var panel = '<div class="pt-panel"><h3 class="pt-panel__h"><i data-lucide="bar-chart-3"></i>Siswa per Tingkat</h3><div id="barTingkat"><div class="pt-empty">Memuat…</div></div></div>' +
+      '<div class="pt-panel"><h3 class="pt-panel__h"><i data-lucide="info"></i>Info Sistem</h3><ul class="pt-list">' +
+      '<li><span>Tahun ajaran</span><b>' + esc(ta ? ta.nama : '—') + '</b></li>' +
+      '<li><span>Semester</span><b>' + esc(ta ? ta.semester : '—') + '</b></li>' +
+      '<li><span>Login sebagai</span><span class="pt-tag">' + esc(labelPeran) + '</span></li></ul></div>';
+    document.getElementById('secInfo').style.display = '';
+    document.getElementById('panels').innerHTML = panel;
+    if (window.lucide) lucide.createIcons();
+
+    var box = document.getElementById('barTingkat');
+    if (!ta || !kelas) { box.innerHTML = '<div class="pt-empty">Data belum tersedia.</div>'; return; }
+    var hasil = [];
+    for (var i = 0; i < [10, 11, 12].length; i++) {
+      var t = [10, 11, 12][i];
+      var ids = kelas.filter(function (k) { return k.tingkat === t; }).map(function (k) { return k.id; });
+      var n = ids.length ? await hitung(supabaseClient.from('siswa_kelas').select('id, siswa:siswa_id!inner(status)', { count: 'exact', head: true }).or('status.is.null,status.eq.aktif', { referencedTable: 'siswa', foreignTable: 'siswa' }).eq('tahun_ajaran_id', ta.id).in('kelas_id', ids)) : 0;
+      hasil.push({ t: t, n: n || 0 });
+    }
+    var maks = Math.max.apply(null, hasil.map(function (x) { return x.n; })) || 1;
+    var romawi = { 10: 'Kelas X', 11: 'Kelas XI', 12: 'Kelas XII' };
+    box.innerHTML = hasil.map(function (x) {
+      return '<div class="pt-bar"><div class="pt-bar__l">' + romawi[x.t] + '</div><div class="pt-bar__t"><div class="pt-bar__f" data-w="' + Math.round(x.n / maks * 100) + '"></div></div><div class="pt-bar__n">' + x.n + '</div></div>';
+    }).join('');
+    requestAnimationFrame(function () { box.querySelectorAll('.pt-bar__f').forEach(function (b) { b.style.width = b.getAttribute('data-w') + '%'; }); });
+  }
+
+  // ---------- Ringkasan GURU ----------
+  async function muatGuru(ta, uid) {
+    document.getElementById('stats').innerHTML =
+      kartuStat('school', 'c-biru', 'stKelas', 'Kelas Diampu') +
+      kartuStat('book-open', 'c-hijau', 'stMapel', 'Mata Pelajaran') +
+      kartuStat('graduation-cap', 'c-ungu', 'stSiswa', 'Siswa Diampu') +
+      kartuStat('user-check', 'c-oranye', 'stWali', 'Wali Kelas', true);
+    document.getElementById('heroSub').textContent = 'Lanjutkan pekerjaanmu — pilih modul di bawah ini.';
+    if (window.lucide) lucide.createIcons();
+    // Kartu predikat di hero: Kedisiplinan (Finger), Kedisiplinan (Online), Nilai Penilaian Rekan.
+    // Admin mengatur kartu mana yang tampil di menu "Predikat Guru & Staf" (tabel kartu_predikat_pengaturan).
+    (async function () {
+      var kp = { finger: true, online: true, rekan: true };
+      try { if (window.DisiplinSaya) kp = await DisiplinSaya.pengaturan(); } catch (e) { /* bawaan: tampil semua */ }
+      var dsW = document.getElementById('dsWadah');
+      if (!dsW) return;
+      if (window.DisiplinSaya && (kp.finger || kp.online)) {
+        dsW.innerHTML = (kp.finger ? DisiplinSaya.kartu() : '') + (kp.online ? DisiplinSaya.kartuOnline() : '');
+        dsW.style.display = '';
+        if (window.lucide) lucide.createIcons();
+        if (kp.finger) DisiplinSaya.muat();        // dimuat paralel; gagal tidak mengganggu kartu lain
+        if (kp.online) DisiplinSaya.muatOnline();
+      }
+      if (window.PenilaianSaya && kp.rekan) {      // muncul hanya bila admin mencentang "Tampilkan hasil ke yang dinilai"
+        dsW.insertAdjacentHTML('beforeend', PenilaianSaya.kartu());
+        PenilaianSaya.muat(function () { dsW.style.display = ''; });
+      }
+    })();
+    if (!ta) { ['stKelas', 'stMapel', 'stSiswa', 'stWali'].forEach(function (i) { isiStat(i, null); }); return; }
+
+    var peng = [], wali = null, waliKelasObj = null;
+    try {
+      var r1 = await supabaseClient.from('penugasan_guru').select('kelas_id, mapel_id, kelas(nama, tingkat), mata_pelajaran(nama)').eq('guru_id', uid).eq('tahun_ajaran_id', ta.id);
+      if (!r1.error) peng = r1.data || [];
+    } catch (e) { /* abaikan */ }
+    try {
+      var r2 = await supabaseClient.from('wali_kelas').select('kelas(id, nama, program_keahlian)').eq('guru_id', uid).eq('tahun_ajaran_id', ta.id).maybeSingle();
+      if (!r2.error && r2.data && r2.data.kelas) { wali = r2.data.kelas.nama; waliKelasObj = r2.data.kelas; }
+    } catch (e) { /* abaikan */ }
+
+    // Tugas tambahan lain: pembina ekstrakurikuler & PJ kokurikuler
+    var daftarEkskul = [], daftarKoku = [];
+    try {
+      var r3 = await supabaseClient.from('pembina_ekstrakurikuler').select('ekstrakurikuler:ekstrakurikuler_id(id, nama)').eq('guru_id', uid).eq('tahun_ajaran_id', ta.id);
+      if (!r3.error) daftarEkskul = (r3.data || []).filter(function (r) { return r.ekstrakurikuler; }).map(function (r) { return r.ekstrakurikuler; });
+    } catch (e) { /* abaikan */ }
+    try {
+      var r4 = await supabaseClient.from('pj_kokurikuler').select('nama_kegiatan, kelas:kelas_id(id, nama)').eq('guru_id', uid).eq('tahun_ajaran_id', ta.id);
+      if (!r4.error) daftarKoku = (r4.data || []).filter(function (r) { return r.nama_kegiatan; });
+    } catch (e) { /* abaikan */ }
+    daftarEkskul.sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+    daftarKoku.sort(function (a, b) { return a.nama_kegiatan.localeCompare(b.nama_kegiatan); });
+
+    var jmlSiswaWali = null;
+    if (waliKelasObj) {
+      jmlSiswaWali = await hitung(supabaseClient.from('siswa_kelas').select('id, siswa:siswa_id!inner(status)', { count: 'exact', head: true }).or('status.is.null,status.eq.aktif', { referencedTable: 'siswa', foreignTable: 'siswa' }).eq('tahun_ajaran_id', ta.id).eq('kelas_id', waliKelasObj.id));
+    }
+    var pesertaEkskul = {};
+    await Promise.all(daftarEkskul.map(async function (e) {
+      pesertaEkskul[e.id] = await hitung(supabaseClient.from('ekstrakurikuler_siswa').select('id, siswa:siswa_id!inner(status)', { count: 'exact', head: true }).or('status.is.null,status.eq.aktif', { referencedTable: 'siswa', foreignTable: 'siswa' }).eq('tahun_ajaran_id', ta.id).eq('ekstrakurikuler_id', e.id));
+    }));
+
+    var kelasIds = [], mapelIds = {};
+    peng.forEach(function (p) { if (kelasIds.indexOf(p.kelas_id) < 0) kelasIds.push(p.kelas_id); mapelIds[p.mapel_id] = 1; });
+    isiStat('stKelas', kelasIds.length);
+    isiStat('stMapel', Object.keys(mapelIds).length);
+    isiStat('stWali', wali || 'Bukan wali kelas');
+    isiStat('stSiswa', kelasIds.length ? await hitung(supabaseClient.from('siswa_kelas').select('id, siswa:siswa_id!inner(status)', { count: 'exact', head: true }).or('status.is.null,status.eq.aktif', { referencedTable: 'siswa', foreignTable: 'siswa' }).eq('tahun_ajaran_id', ta.id).in('kelas_id', kelasIds)) : 0);
+
+    // Daftar tugas mengajar, dikelompokkan per kelas
+    var perKelas = {};
+    peng.forEach(function (p) {
+      var nk = p.kelas ? p.kelas.nama : '—';
+      (perKelas[nk] = perKelas[nk] || []).push(p.mata_pelajaran ? p.mata_pelajaran.nama : '—');
+    });
+    var namaKelas = Object.keys(perKelas).sort();
+    var isi = namaKelas.length ? '<ul class="pt-list">' + namaKelas.map(function (k) {
+      return '<li><b>' + esc(k) + '</b><span style="text-align:right;color:var(--ink-soft);">' + perKelas[k].map(esc).join(', ') + '</span></li>';
+    }).join('') + '</ul>' : '<div class="pt-empty">Belum ada penugasan mengajar di tahun ajaran ini. Hubungi admin.</div>';
+
+    // Panel Tugas Tambahan (wali kelas, kokurikuler, ekstrakurikuler)
+    function ttKolom(ikon, judul, isiHtml) {
+      return '<div class="pt-tt__col"><div class="pt-tt__t"><i data-lucide="' + ikon + '"></i>' + judul + '</div>' + isiHtml + '</div>';
+    }
+    function ttItem(nama, meta) {
+      return '<li><b>' + esc(nama) + '</b><span style="text-align:right;color:var(--ink-soft);">' + esc(meta) + '</span></li>';
+    }
+    var isiWaliTt = waliKelasObj
+      ? '<ul class="pt-list">' + ttItem('Kelas ' + waliKelasObj.nama, (waliKelasObj.program_keahlian ? waliKelasObj.program_keahlian + ' · ' : '') + (jmlSiswaWali || 0) + ' siswa') + '</ul>'
+      : '<div class="pt-empty">Bukan wali kelas</div>';
+    var isiKokuTt = daftarKoku.length
+      ? '<ul class="pt-list">' + daftarKoku.map(function (r) { return ttItem(r.nama_kegiatan, r.kelas ? r.kelas.nama : 'Semua Kelas'); }).join('') + '</ul>'
+      : '<div class="pt-empty">Bukan PJ kokurikuler</div>';
+    var isiEkskulTt = daftarEkskul.length
+      ? '<ul class="pt-list">' + daftarEkskul.map(function (e) { return ttItem(e.nama, (pesertaEkskul[e.id] || 0) + ' peserta'); }).join('') + '</ul>'
+      : '<div class="pt-empty">Bukan pembina ekstrakurikuler</div>';
+    var panelTugasTambahan = '<div class="pt-panel pt-tt"><h3 class="pt-panel__h"><i data-lucide="briefcase"></i>Tugas Tambahan</h3>' +
+      '<div class="pt-tt__grid">' + ttKolom('user-check', 'Wali Kelas', isiWaliTt) + ttKolom('sprout', 'Kokurikuler', isiKokuTt) + ttKolom('medal', 'Ekstrakurikuler', isiEkskulTt) + '</div></div>';
+
+    document.getElementById('secInfo').style.display = '';
+    document.getElementById('panels').innerHTML =
+      '<div class="pt-panel"><h3 class="pt-panel__h"><i data-lucide="calendar-check"></i>Tugas Mengajar Saya</h3>' + isi + '</div>' +
+      '<div class="pt-panel"><h3 class="pt-panel__h"><i data-lucide="info"></i>Info</h3><ul class="pt-list">' +
+      '<li><span>Tahun ajaran</span><b>' + esc(ta.nama) + '</b></li>' +
+      '<li><span>Semester</span><b>' + esc(ta.semester) + '</b></li>' +
+      '<li><span>Login sebagai</span><span class="pt-tag">Guru</span></li></ul></div>' +
+      panelTugasTambahan;
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // ---------- Rekap presensi hari ini (khusus Kepala Sekolah) ----------
+  // Sumber data sama dengan tab Rekap Online di presensi.html (presensi-api, aksi "rekap"); "Lihat detail" membukanya.
+  var RP_API = 'https://nrwexyezcbmsokelgkmp.supabase.co/functions/v1/presensi-api';
+  var rpTerakhir = 0, rpSedangMuat = false;
+  function rpKode(v) { var k = parseInt(v, 10); return isNaN(k) ? '' : String(k); }
+  async function muatRekapPresensi() {
+    var sec = document.getElementById('secRp'), wadah = document.getElementById('rpWadah');
+    if (!sec || !wadah || rpSedangMuat) return;
+    rpSedangMuat = true;
+    try {
+      var sesi = await supabaseClient.auth.getSession();
+      var token = sesi.data && sesi.data.session ? sesi.data.session.access_token : null;
+      if (!token) return;
+      var tgl = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+      var hs = await Promise.all([
+        supabaseClient.from('profiles').select('id,kode_mesin,nama').in('role', ['guru', 'staf']),
+        fetch(RP_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-rapor-token': token }, body: JSON.stringify({ action: 'rekap', tanggal: tgl }) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+      ]);
+      if (hs[0].error) throw hs[0].error;
+      var pg = hs[0].data || [], rk = hs[1], log = rk.log || [], ijinList = rk.ijin || [], tugasList = rk.tugas || [], hari = rk.hari || {};
+      var f = function (p, j) { return log.filter(function (x) { return x.pegawai_id === p.id && x.jenis === j; })[0]; };
+      var ijinDari = function (p) { var k = rpKode(p.kode_mesin); return k ? ijinList.filter(function (x) { return rpKode(x.kode_mesin) === k; })[0] : null; };
+      var tugasDari = function (p) { return tugasList.filter(function (x) { return x.pegawai_id === p.id; })[0]; };
+      var nTL = pg.filter(function (p) { return f(p, 'tugas_luar'); }).length;
+      var nTugas = pg.filter(function (p) { return tugasDari(p); }).length;
+      var nIjin = pg.filter(function (p) { return !f(p, 'datang') && !f(p, 'pulang') && !f(p, 'tugas_luar') && !tugasDari(p) && ijinDari(p); }).length;
+      var nDatang = pg.filter(function (p) { return f(p, 'datang') || f(p, 'tugas_luar'); }).length;
+      var nTelat = pg.filter(function (p) { var d = f(p, 'datang'); return d && d.status === 'terlambat'; }).length;
+      var nPulang = pg.filter(function (p) { return f(p, 'pulang'); }).length;
+      function kartu(lb, ik, v, sub) {
+        return '<div class="stat-card"><div class="stat-card__label"><i data-lucide="' + ik + '"></i> ' + lb + '</div><div class="stat-card__value">' + v + '</div><div class="stat-card__sub">' + sub + '</div></div>';
+      }
+      var ket = '';
+      try { ket = new Date(tgl + 'T00:00:00Z').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); } catch (e) { ket = tgl; }
+      if (hari.tipe === 'libur') ket += ' · Libur';
+      else if (hari.tipe === 'fm') ket += ' · Force Majeure';
+      document.getElementById('rpTgl').textContent = ket;
+      wadah.innerHTML = '<div class="stat-grid rp-grid">' +
+        kartu('Sudah datang', 'log-in', nDatang, 'dari ' + pg.length + ' pegawai' + (nTL ? ' (' + nTL + ' via Tugas Luar)' : '')) +
+        kartu('Terlambat', 'clock-alert', nTelat, 'saat datang') +
+        kartu('Sakit / Ijin / DL', 'calendar-off', nIjin, 'tercatat disetujui') +
+        kartu('Tugas Luar', 'briefcase', nTugas, nTugas ? (nTugas - nTL) + ' belum absen lokasi' : 'hari ini') +
+        kartu('Belum datang', 'user-x', pg.length - nDatang - nIjin, 'belum presensi') +
+        kartu('Sudah pulang', 'log-out', nPulang, 'presensi pulang') + '</div>';
+      sec.style.display = '';
+      if (window.lucide) lucide.createIcons();
+      rpTerakhir = Date.now();
+    } catch (e) {
+      // Fitur tambahan: bila gagal dimuat, bagian ini disembunyikan tanpa mengganggu halaman.
+      if (!wadah.innerHTML) sec.style.display = 'none';
+      if (window.console) console.warn('Rekap presensi hari ini:', e && e.message ? e.message : e);
+    } finally { rpSedangMuat = false; }
+  }
+
+  // ---------- Guru tidak hadir hari ini (khusus guru & staf; tidak untuk kepala sekolah) ----------
+  // Data: (1) pengajuan Ijin / Sakit / Dinas Luar yang sudah DISETUJUI admin (Edge Function ijin-absen, aksi "hari_ini")
+  //       (2) Tugas Luar yang diisi guru sendiri (Edge Function presensi-api, aksi "tugas_hari_ini"). Keduanya digabung di satu daftar.
+  var GTH_JENIS = { sakit: { l: 'Sakit', c: 'gth-b--sakit' }, ijin: { l: 'Ijin', c: 'gth-b--ijin' }, dinas_luar: { l: 'Dinas Luar', c: 'gth-b--dl' } };
+  var gthTerakhir = 0, gthSedangMuat = false;
+  function gthTglPendek(s) {
+    var b = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'], p = String(s).split('-');
+    return p.length === 3 ? (parseInt(p[2], 10) + ' ' + b[parseInt(p[1], 10) - 1]) : s;
+  }
+  async function muatGuruTidakHadir() {
+    var sec = document.getElementById('secGth'), wadah = document.getElementById('gthWadah');
+    if (!sec || !wadah || gthSedangMuat) return;
+    gthSedangMuat = true;
+    try {
+      var sesi = await supabaseClient.auth.getSession();
+      var token = sesi.data && sesi.data.session ? sesi.data.session.access_token : null;
+      if (!token) return;
+      // Dua sumber berbeda dimuat paralel & dibuat saling bebas: ijin/sakit/dinas luar (ijin-absen) dan Tugas Luar (presensi-api).
+      // Bila salah satu gagal (mis. fungsi belum di-deploy), yang lain tetap tampil.
+      var ambilIjin = fetch(SUPABASE_URL + '/functions/v1/ijin-absen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token, 'apikey': SUPABASE_ANON_KEY },
+        body: JSON.stringify({ aksi: 'hari_ini' })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (o) {
+          if (!r.ok || !o.success) throw new Error(o.error || ('HTTP ' + r.status));
+          return o;
+        });
+      });
+      var ambilTugas = fetch(RP_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-rapor-token': token },
+        body: JSON.stringify({ action: 'tugas_hari_ini' })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (o) {
+          if (!r.ok || !Array.isArray(o.data)) throw new Error(o.error || ('HTTP ' + r.status));
+          return o;
+        });
+      });
+      var hs = await Promise.all([
+        ambilIjin.then(function (o) { return { o: o }; }, function (e) { return { e: e }; }),
+        ambilTugas.then(function (o) { return { o: o }; }, function (e) { return { e: e }; })
+      ]);
+      if (hs[0].e && hs[1].e) throw hs[0].e;
+      if (hs[1].e && window.console) console.warn('Tugas luar hari ini:', hs[1].e && hs[1].e.message ? hs[1].e.message : hs[1].e);
+      var outIjin = hs[0].o || {}, outTugas = hs[1].o || {};
+      var hariIni = outIjin.tanggal || outTugas.tanggal || '';
+      // Satu orang satu kartu; bila punya lebih dari satu keterangan (mis. dinas luar + tugas luar), lencananya digabung.
+      var peta = {}, urut = [];
+      function orang(nm, foto) {
+        var k = String(nm || '—').trim().toLowerCase();
+        if (!peta[k]) { peta[k] = { nama: String(nm || '—'), foto: foto || '', info: [] }; urut.push(k); }
+        else if (foto && !peta[k].foto) peta[k].foto = foto;
+        return peta[k];
+      }
+      (outIjin.data || []).forEach(function (x) {
+        var j = GTH_JENIS[x.jenis] || { l: x.jenis, c: 'gth-b--ijin' };
+        var lanjut = (x.tanggal_selesai && x.tanggal_selesai > hariIni) ? 's.d. ' + gthTglPendek(x.tanggal_selesai) : '';
+        orang(x.nama, (typeof x.foto_url === 'string' && /^https:\/\//.test(x.foto_url)) ? x.foto_url : '').info.push({ l: j.l, c: j.c, ket: lanjut });
+      });
+      (outTugas.data || []).forEach(function (x) {
+        orang(x.nama, '').info.push({ l: 'Tugas Luar', c: 'gth-b--tl', ket: (x.jam_mulai && x.jam_selesai) ? (x.jam_mulai + '–' + x.jam_selesai) : '' });
+      });
+      urut.sort(function (a, b) { return peta[a].nama.localeCompare(peta[b].nama, 'id'); });
+      var daftar = urut.map(function (k) { return peta[k]; });
+      var tglTxt = '';
+      try { tglTxt = new Date(hariIni + 'T00:00:00Z').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); } catch (e) { /* abaikan */ }
+      document.getElementById('gthTgl').textContent = tglTxt;
+      var n = document.getElementById('gthN');
+      n.textContent = daftar.length ? (daftar.length + ' orang') : 'Nihil';
+      n.className = 'gth-n' + (daftar.length ? '' : ' gth-n--nol');
+      if (!daftar.length) {
+        wadah.innerHTML = '<div class="gth-kosong">Tidak ada guru atau staf yang tercatat ijin, sakit, dinas luar, atau tugas luar hari ini.</div>';
+      } else {
+        wadah.innerHTML = '<div class="gth-grid">' + daftar.map(function (x) {
+          var nm = x.nama, foto = x.foto;
+          var av = foto
+            ? '<div class="gth-av gth-av--foto" aria-hidden="true" style="background-image:url(\'' + foto.replace(/['"\\()\s]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }) + '\')">' + esc(nm.trim().charAt(0).toUpperCase()) + '</div>'
+            : '<div class="gth-av" aria-hidden="true">' + esc(nm.trim().charAt(0).toUpperCase()) + '</div>';
+          var meta = x.info.map(function (i) {
+            return '<span class="gth-b ' + i.c + '">' + esc(i.l) + '</span>' + (i.ket ? '<span>' + esc(i.ket) + '</span>' : '');
+          }).join('');
+          return '<div class="gth-item">' + av +
+            '<div style="min-width:0;"><div class="gth-nm">' + esc(nm) + '</div>' +
+            '<div class="gth-meta">' + meta + '</div></div></div>';
+        }).join('') + '</div>';
+      }
+      sec.style.display = '';
+      gthTerakhir = Date.now();
+    } catch (e) {
+      // Fitur tambahan: bila Edge Function belum diperbarui / gagal, bagian ini disembunyikan tanpa mengganggu halaman.
+      if (!wadah.innerHTML) sec.style.display = 'none';
+      if (window.console) console.warn('Guru tidak hadir hari ini:', e && e.message ? e.message : e);
+    } finally { gthSedangMuat = false; }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && gthTerakhir && Date.now() - gthTerakhir > 300000) muatGuruTidakHadir();
+    if (!document.hidden && rpTerakhir && Date.now() - rpTerakhir > 300000) muatRekapPresensi();
+  });
+
+  (async function () {
+    var ses = await supabaseClient.auth.getSession();
+    if (!ses.data.session) { window.location.href = 'index.html'; return; }
+    var user = ses.data.session.user;
+
+    var pr = await supabaseClient.from('profiles').select('nama, role').eq('id', user.id).single();
+    if (pr.error || !pr.data) {
+      // Akun siswa tidak punya profil guru/admin -> arahkan ke halaman siswa.
+      var sw = await supabaseClient.from('siswa').select('id').eq('auth_user_id', user.id).maybeSingle();
+      if (sw.data) { window.location.href = 'siswa.html'; return; }
+      document.getElementById('userName').textContent = user.email;
+      document.getElementById('grid').innerHTML = '';
+      var n = document.getElementById('note');
+      n.style.display = ''; n.textContent = 'Akun ini belum punya role. Hubungi admin.';
+      return;
+    }
+    if (pr.data.role === 'developer') { window.location.href = 'developer.html'; return; }
+    var admin = pr.data.role === 'admin';
+    try { if (pr.data.role === 'kepsek') localStorage.setItem('kepsek_hint', '1'); else if (pr.data.role === 'pengawas') localStorage.setItem('kepsek_hint', 'pengawas'); else localStorage.removeItem('kepsek_hint'); } catch (e) { /* abaikan */ }
+    var kepsek = pr.data.role === 'kepsek';
+    var pengawas = pr.data.role === 'pengawas';
+    var nama = pr.data.nama || user.email;
+    document.getElementById('userName').textContent = nama;
+    var staf = pr.data.role === 'staf';
+    document.getElementById('userRole').textContent = admin ? 'Admin' : (kepsek ? 'Kepala Sekolah' : (pengawas ? 'Pengawas Sekolah' : (staf ? 'Staf' : 'Guru')));
+    document.getElementById('hello').textContent = 'Halo, ' + nama.split(' ')[0] + '!';
+
+    // Foto profil besar di kartu sambutan (semua peran). Diam saja kalau fitur foto belum aktif.
+    (async function () {
+      try {
+        var btn = document.getElementById('ptFotoBtn'), img = document.getElementById('ptFoto');
+        for (var i = 0; i < 40 && !window.FotoProfil; i++) await new Promise(function (r) { setTimeout(r, 100); });
+        if (!btn || !img || !window.FotoProfil) return;
+        var pf = await FotoProfil.bacaProfil(user.id);
+        if (!pf) return;
+        var pathFoto = pf.data.foto_path || null;
+        img.dataset.fpNama = nama;
+        await FotoProfil.setFoto(img, pathFoto, nama);
+        btn.style.display = '';
+        if (window.lucide) lucide.createIcons();
+        btn.addEventListener('click', function () { FotoProfil.bukaProfilSaya(); });
+        document.addEventListener('fotoprofil:berubah', function (e) {
+          if (e.detail && e.detail.userId === user.id) FotoProfil.setFoto(img, e.detail.path, nama);
+        });
+        document.addEventListener('profil:berubah', function (e) {
+          if (!e.detail || e.detail.userId !== user.id || !e.detail.profil || !e.detail.profil.nama) return;
+          nama = e.detail.profil.nama;
+          var h = document.getElementById('hello'); if (h) h.textContent = 'Halo, ' + nama.split(' ')[0] + '!';
+          if (!img.classList.contains('has-foto')) img.textContent = nama.trim().charAt(0).toUpperCase();
+        });
+      } catch (x) { /* foto bersifat tambahan; abaikan galat */ }
+    })();
+
+    var mods = staf ? daftarModul(false, false).filter(function (m) { return m.href === 'kinerja.html' || m.href === 'penilaian-rekan.html' || m.href === 'ijin.html' || m.href === 'presensi.html' || m.judul === 'Asesmen' || m.judul === 'SPMB' || m.judul === 'GuruMalasMasakini' || m.judul === 'Panduan PDP'; }).map(function (m) {
+      return m.href === 'kinerja.html' ? Object.assign({}, m, { desc: 'Tulis sendiri aspek bukti dukung kinerjamu, isi link dan keterangan, lalu ajukan ke Kepala Sekolah.' }) : m;
+    }) : daftarModul(admin, kepsek, pengawas);
+    // Aplikasi yang dikunci developer: tetap tampil, tetapi bergembok dan tidak bisa dibuka.
+    try {
+      var ak = window.AksesAplikasi ? await AksesAplikasi.muat() : null;
+      if (ak) mods = AksesAplikasi.saring(mods, ak); // aplikasi yang disembunyikan developer: hilang sama sekali (developer tetap melihat)
+      if (ak) mods.forEach(function (m) {
+        var info = ak.kunci[AksesAplikasi.kodeDariHref(m.href, m.judul)];
+        if (info) m.kunci = info.keterangan || 'Aplikasi ini sedang dikunci.';
+      });
+    } catch (e) { /* tidak mengunci apa pun bila gagal */ }
+    try { var cm = localStorage.getItem('pdp_tampilan_' + user.id); if (cm === 'ikon' || cm === 'anime') modeKartu = cm; } catch (e) { /* abaikan */ }
+    renderSidebar(mods);
+    renderModul(mods);
+    initTampilan(user.id);
+    if (window.lucide) lucide.createIcons();
+
+    var ta = (await supabaseClient.from('tahun_ajaran').select('id, nama, semester').eq('is_aktif', true).maybeSingle()).data;
+    if (ta) {
+      var txt = ta.nama + ' — Semester ' + ta.semester;
+      document.getElementById('metaTa').textContent = 'Tahun Ajaran ' + txt;
+      document.getElementById('taChipTxt').textContent = ta.nama + ' · ' + ta.semester;
+      document.getElementById('taChip').style.display = '';
+      document.getElementById('heroTaTxt').textContent = ta.nama + ' · ' + ta.semester;
+      document.getElementById('heroTa').style.display = '';
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // Pop up sambutan khusus guru — muncul sekali tepat setelah berhasil login
+    // (lihat sambutan-guru.js). Admin tidak mendapat pop up ini.
+    if (!admin && !kepsek && !pengawas && window.SambutanGuru) SambutanGuru.tampilkanJikaBaruLogin(pr.data.nama);
+
+    // Dashboard ringkasan satu layar khusus Kepala Sekolah (dashboard-kepsek.js); dimuat paralel.
+    // Pengawas: kartu progres saja (tanpa daftar per guru, tombol Ingatkan, riwayat, dan WhatsApp).
+    // Pengumuman sekolah: hanya Kepala Sekolah yang dapat membuat (pengumuman_kepsek.js).
+    if (kepsek && window.PengumumanKepsek) {
+      document.getElementById('secPeng').style.display = '';
+      PengumumanKepsek.muat(document.getElementById('pkPengWadah'));
+    }
+    if ((kepsek || pengawas) && window.DashboardKepsek) {
+      document.getElementById('secDk').style.display = '';
+      DashboardKepsek.muat(ta, document.getElementById('dkWadah'), { ringkas: pengawas });
+    }
+    if (kepsek) muatRekapPresensi(); // kartu rekap presensi hari ini (kepala sekolah)
+    // Guru Tidak Hadir Hari Ini: hanya guru & staf. Kepala sekolah sudah punya rekap & detail presensi online, jadi bagian ini tidak ditampilkan/dimuat untuknya.
+    if (!admin && !pengawas && !kepsek) muatGuruTidakHadir(); // dimuat paralel, gagal tidak mengganggu
+    if (admin) await muatAdmin(ta); else if (kepsek) await muatAdmin(ta, 'Kepala Sekolah'); else if (pengawas) await muatAdmin(ta, 'Pengawas Sekolah'); else await muatGuru(ta, user.id);
+  })();
+
+  document.getElementById('logoutBtn').addEventListener('click', async function (e) {
+    e.preventDefault();
+    await catatAktivitas('logout', 'Akun', 'Keluar dari aplikasi');
+    await supabaseClient.auth.signOut();
+    window.location.href = 'index.html';
+  });
+  if (window.lucide) lucide.createIcons();
+</script>
+
+</body>
+</html>
