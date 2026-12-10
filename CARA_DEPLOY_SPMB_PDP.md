@@ -1,7 +1,20 @@
-# SPMB di PDP (Siswa & Wali Kelas otomatis, Panitia & Admin manual)
+# SPMB di PDP (Siswa, Guru, Wali Kelas & Kepala Sekolah otomatis; Panitia & Admin manual)
 
 Menu **SPMB** muncul di PDP untuk Admin, Guru, Kepala Sekolah, Staf, dan Siswa (Pengawas tidak).
-Saat diklik muncul pilihan masuk:
+
+## Siapa masuk ke mana
+| Role PDP | Saat klik SPMB | Bisa apa |
+|---|---|---|
+| Siswa | langsung masuk Portal Siswa | isi/hapus target miliknya |
+| **Guru** | **langsung masuk Portal Guru** | lihat daftar pendaftar; input calon siswa (form sama dengan panitia); **edit/hapus hanya data yang ia input sendiri** |
+| **Guru + wali kelas** | langsung masuk Portal Guru | semua fungsi guru + tab **Target Siswa Kelas** |
+| **Kepala Sekolah** | **langsung masuk Portal Kepala Sekolah** | **hanya lihat** data calon siswa yang sudah terinput |
+| Staf / Admin / Developer | muncul pilihan (tabel di bawah) | — |
+
+Guru/KS yang juga panitia atau admin SPMB: ada tautan **Panitia / Admin** (login manual) di bawah halaman portalnya.
+Di panel Panitia/Admin, data yang diinput guru tetap tampil seperti biasa (kolom `owner_nama` menyimpan nama gurunya).
+
+Untuk Staf / Admin / Developer muncul pilihan masuk:
 
 | Pilihan | Cara masuk | Siapa |
 |---|---|---|
@@ -13,8 +26,8 @@ Saat diklik muncul pilihan masuk:
 ## Urutan deploy (aman: lakukan berurutan)
 
 ### A. Project Supabase SPMB
-1. SQL Editor → jalankan **`setup_sso_pdp.sql`** (prasyarat: `setup_auth.sql`, `setup_keamanan.sql`, `setup_portal_siswa.sql` sudah pernah dijalankan).
-2. Edge Functions → buat function **`login-sso-pdp`**, tempel isi `supabase/functions/login-sso-pdp/index.ts`.
+1. SQL Editor → jalankan **`setup_sso_pdp.sql`** (prasyarat: `setup_auth.sql`, `setup_keamanan.sql`, `setup_portal_siswa.sql` sudah pernah dijalankan), lalu **`setup_target_mirip.sql`** bila belum, lalu **`setup_guru_ks.sql`** (BARU: peran Guru & KS; jalankan paling akhir karena menimpa `spmb_target_wali`).
+2. Edge Functions → buat/**deploy ulang** function **`login-sso-pdp`**, tempel isi `supabase/functions/login-sso-pdp/index.ts` (versi baru mengenal peran `guru` dan `ks`).
    - **Matikan "Verify JWT"** (atau deploy dengan `--no-verify-jwt`).
    - Secrets `RAPOR_URL` dan `RAPOR_SERVICE_KEY` sama dengan yang dipakai `sync-rapor` (kalau sudah ada, tidak perlu diisi lagi).
 3. Upload `index.html` SPMB yang baru.
@@ -27,8 +40,8 @@ Saat diklik muncul pilihan masuk:
 6. Upload semua berkas PDP yang berubah (lihat daftar di bawah).
 
 ## Berkas yang berubah / baru
-**SPMB:** `index.html` (diubah), `setup_sso_pdp.sql` (baru), `supabase/functions/login-sso-pdp/index.ts` (baru).
-**PDP:** `spmb-launcher.js` (baru), `migrasi_spmb_akses.sql` (baru), `portal.html`, `app-switcher.js`, `kepsek-nav.js`, `bottomnav.js`, `akses-guard.js`, `siswa.html`, `developer.html`, `sw.js`, `desktop/scripts/prepare.js`, dan nomor versi skrip di berkas `.html` lain.
+**SPMB:** `index.html` (diubah), `setup_sso_pdp.sql`, `setup_guru_ks.sql` (baru), `supabase/functions/login-sso-pdp/index.ts` (diubah).
+**PDP:** `spmb-launcher.js` (diubah: guru & KS langsung masuk; nomor versi `?v=2` di `portal.html`, `siswa.html`, `bottomnav.js`, `kepsek-nav.js`, `app-switcher.js`; `sw.js` naik ke `pdp-v25`), `migrasi_spmb_akses.sql` (baru), `portal.html`, `app-switcher.js`, `kepsek-nav.js`, `bottomnav.js`, `akses-guard.js`, `siswa.html`, `developer.html`, `sw.js`, `desktop/scripts/prepare.js`, dan nomor versi skrip di berkas `.html` lain.
 
 ## Cara kerja singkat
 - PDP membawa token sesinya ke SPMB lewat bagian `#` pada URL (tidak dikirim ke server hosting, langsung dihapus dari alamat).
