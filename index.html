@@ -388,6 +388,7 @@ function mapSettingsRow(r) {
     year: r?.year ?? String(new Date().getFullYear()),
     formTitle: r?.form_title ?? 'Formulir Pendaftaran',
     logo: r?.logo ?? '',
+    targetMin: Number(r?.target_min) || 0,
     slides: (r?.slides && Array.isArray(r.slides) && r.slides.length) ? r.slides : defaultSlides()
   };
 }
@@ -606,7 +607,7 @@ function toast(msg, type = 'info') {
 }
 
 // Dialog konfirmasi (promise). message = HTML yang sudah di-escape oleh pemanggil.
-function confirmAction({ title, message, okLabel = 'Ya, Lanjutkan', tone = 'primary' }) {
+function confirmAction({ title, message, okLabel = 'Ya, Lanjutkan', tone = 'primary', hideCancel = false }) {
   return new Promise(resolve => {
     const okCls = tone === 'danger' ? 'bg-rose-600 hover:bg-rose-700' : tone === 'success' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-sky-600 hover:bg-sky-700';
     const ov = el(`
@@ -615,7 +616,7 @@ function confirmAction({ title, message, okLabel = 'Ya, Lanjutkan', tone = 'prim
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">${esc(title)}</h3>
           <p class="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">${message}</p>
           <div class="flex justify-end gap-2 pt-2">
-            <button type="button" data-r="0" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Batal</button>
+            <button type="button" data-r="0" class="${hideCancel ? 'hidden ' : ''}px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Batal</button>
             <button type="button" data-r="1" class="px-4 py-2 rounded-xl ${okCls} text-white font-bold text-sm">${esc(okLabel)}</button>
           </div>
         </div>
@@ -3401,6 +3402,22 @@ function renderMuridLogin() {
   document.getElementById('app').replaceChildren(wrap);
 }
 
+// ===== Minimal target & penanda "berpotensi sama" (dihitung di database, lihat setup_target_mirip.sql) =====
+function targetMin() { return Number(DB.getSettings().targetMin) || 0; }
+const adaMirip = r => Array.isArray(r.mirip) && r.mirip.length > 0;
+// sendiri = true bila yang melihat adalah siswa penginput baris tersebut
+function miripKalimat(r, m, sendiri) {
+  const oleh = String(m.siswa_id) === String(r.siswa_id)
+    ? (sendiri ? 'sudah kamu input sendiri' : 'diinput siswa yang sama')
+    : `dibawa oleh <b>${esc(m.siswa_nama)}</b>${m.siswa_kelas ? ' (' + esc(m.siswa_kelas) + ')' : ''}`;
+  return `<b>${esc(m.nama)}</b> yang ${oleh} <span class="opacity-75">• ${esc(m.sekolah)}, Desa ${esc(m.desa || '-')} RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</span>`;
+}
+function miripHtml(r, sendiri) {
+  if (!adaMirip(r)) return '';
+  return `<div class="mt-1.5 p-2 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs break-words">${r.mirip.map(m => `<p>⚠ Berpotensi sama dengan ${miripKalimat(r, m, sendiri)}</p>`).join('')}</div>`;
+}
+const miripTeks = r => (r.mirip || []).map(m => `${m.nama} (oleh ${m.siswa_nama}${m.siswa_kelas ? ', ' + m.siswa_kelas : ''})`).join('; ');
+
 // ===== Portal Siswa: isi & kelola Target Siswa =====
 function viewMurid() {
   if (!muridLogged()) return SSO_LOCK ? viewSsoInfo('Sesi berakhir', 'Sesi masuk dari PDP sudah berakhir. Buka kembali SPMB dari PDP.') : renderMuridLogin();
@@ -3444,6 +3461,7 @@ function viewMurid() {
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Target Saya</h3>
           <span id="cnt" class="px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold"></span>
         </div>
+        <p id="minInfo" class="hidden text-sm font-semibold"></p>
         <div id="lst" class="space-y-2"></div>
       </div>
     </div>
@@ -3452,7 +3470,11 @@ function viewMurid() {
   function sessionExpired() { logoutSession('siswa'); toast('Sesi login tidak valid / sandi berubah. Silakan masuk lagi.', 'error'); renderApp(); }
 
   function drawList() {
-    wrap.querySelector('#cnt').textContent = loaded ? rows.length + ' target' : '';
+    const min = targetMin(), mi = wrap.querySelector('#minInfo');
+    wrap.querySelector('#cnt').textContent = loaded ? (min ? `${rows.length} / minimal ${min} target` : rows.length + ' target') : '';
+    mi.classList.toggle('hidden', !(loaded && min));
+    mi.className = mi.className.replace(/ ?text-(amber|emerald)-\d+| ?dark:text-(amber|emerald)-\d+/g, '') + (rows.length >= min ? ' text-emerald-600 dark:text-emerald-400' : ' text-amber-600 dark:text-amber-400');
+    mi.textContent = rows.length >= min ? 'Minimal target sudah terpenuhi.' : `Kurang ${min - rows.length} target lagi untuk memenuhi minimal.`;
     const box = wrap.querySelector('#lst');
     if (!loaded) { box.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
     if (!rows.length) { box.innerHTML = '<p class="text-sm text-slate-500">Belum ada target. Isi formulir di atas untuk menambahkan.</p>'; return; }
@@ -3463,6 +3485,7 @@ function viewMurid() {
           <p class="text-sm text-slate-600 dark:text-slate-300 break-words">${esc(r.sekolah)}</p>
           <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(r.desa || '-')} • RT ${esc(r.rt || '-')} / RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
           <p class="text-[11px] text-slate-400">${esc(fmtD(r.created_at))}</p>
+          ${miripHtml(r, true)}
         </div>
         <button type="button" data-del="${esc(r.id)}" class="px-3 py-1.5 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>
       </div>`).join('');
@@ -3473,6 +3496,7 @@ function viewMurid() {
       try {
         await callRpc('spmb_target_delete', { p_pass: muridPass(), p_siswa_id: me.id, p_id: String(row.id) });
         rows = rows.filter(x => x !== row); drawList(); toast('Target dihapus', 'success');
+        muat(); // penanda "berpotensi sama" pada baris lain ikut diperbarui
       } catch (err) { if (isDenied(err)) return sessionExpired(); rpcFail('Gagal menghapus target', err); }
     });
   }
@@ -3487,6 +3511,10 @@ function viewMurid() {
     try {
       const r = await callRpc('spmb_target_add', { p_pass: muridPass(), p_siswa_id: me.id, p_siswa_nama: me.nama, p_siswa_kelas: me.kelas || '', p_row: data });
       rows.unshift(r); form.reset(); drawList(); toast('Target tersimpan', 'success');
+      if (adaMirip(r)) {
+        muat();
+        confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b> berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
+      }
     } catch (err) {
       if (isDenied(err)) return sessionExpired();
       rpcFail(err.message || 'Gagal menyimpan target', err);
@@ -3498,14 +3526,18 @@ function viewMurid() {
 
   document.getElementById('app').replaceChildren(wrap);
   drawList();
-  callRpc('spmb_target_my', { p_pass: muridPass(), p_siswa_id: me.id })
-    .then(d => { rows = Array.isArray(d) ? d : []; loaded = true; drawList(); })
-    .catch(err => { if (isDenied(err)) return sessionExpired(); loaded = true; drawList(); rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); });
+  function muat() {
+    callRpc('spmb_target_my', { p_pass: muridPass(), p_siswa_id: me.id })
+      .then(d => { rows = Array.isArray(d) ? d : []; loaded = true; drawList(); })
+      .catch(err => { if (isDenied(err)) return sessionExpired(); loaded = true; drawList(); rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); });
+  }
+  muat();
 }
 
 // ===== Panitia / Admin: daftar Target Siswa =====
 function renderTargetAdmin(container) {
-  let rows = [], query = '', loaded = false;
+  let rows = [], query = '', loaded = false, miripSaja = false;
+  const isAdmin = currentRole === 'admin';
   const fmtD = t => t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const wrap = el(`
     <div class="space-y-4">
@@ -3519,25 +3551,39 @@ function renderTargetAdmin(container) {
           <button id="tgXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
         </div>
       </div>
+      ${isAdmin ? `<form id="tgMinF" class="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-slate-100 dark:bg-slate-800">
+        <label for="tgMin" class="text-sm font-bold text-slate-800 dark:text-slate-100">Minimal target per siswa</label>
+        <input id="tgMin" type="number" min="0" max="300" step="1" required value="${targetMin()}" class="w-24 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-indigo-500 text-white font-bold text-xs">Simpan</button>
+        <span class="text-xs text-slate-500">0 = tanpa minimal</span>
+      </form>` : ''}
+      <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgMirip" type="checkbox"> Hanya yang berpotensi sama</label>
       <input type="text" id="tgQ" placeholder="Cari nama, sekolah, desa, kecamatan, atau penginput..." class="w-full sm:w-96 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
       <p id="tgInfo" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
       <div id="tgBody" class="overflow-x-auto"></div>
     </div>
   `);
   const hay = r => [r.nama, r.sekolah, r.desa, r.kecamatan, r.siswa_nama, r.siswa_kelas].join(' ').toLowerCase();
-  const visible = () => { const q = query.trim().toLowerCase(); return q ? rows.filter(r => hay(r).includes(q)) : rows; };
+  const visible = () => { const q = query.trim().toLowerCase(); return rows.filter(r => (!miripSaja || adaMirip(r)) && (!q || hay(r).includes(q))); };
+  function ringkasMin() {
+    const min = targetMin(); if (!min) return '';
+    const k = (n, c) => String(n || '').trim().toLowerCase() + '|' + String(c || '').trim().toLowerCase();
+    const jml = new Map((DB.getGuruSiswaList() || []).filter(it => it.jenis === 'Siswa' && String(it.nama || '').trim()).map(it => [k(it.nama, it.ket), 0]));
+    rows.forEach(r => { const x = k(r.siswa_nama, r.siswa_kelas); jml.set(x, (jml.get(x) || 0) + 1); });
+    return ` • ${[...jml.values()].filter(n => n >= min).length} dari ${jml.size} siswa mencapai minimal ${min}`;
+  }
   function draw() {
     const body = wrap.querySelector('#tgBody'), info = wrap.querySelector('#tgInfo');
     if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
     const v = visible();
-    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (query.trim() ? ` (dari total ${rows.length} target)` : '');
+    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin();
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
     body.innerHTML = `<table class="grid-table text-sm min-w-full">
       <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
         <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2"></th>
       </tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr>
-        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
+        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
         <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
         <td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>
@@ -3546,7 +3592,7 @@ function renderTargetAdmin(container) {
       const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
       const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (diinput ${esc(row.siswa_nama)}) akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
       if (!ok) return;
-      try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); }
+      try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); load(); }
       catch (err) { rpcFail('Gagal menghapus target', err); }
     });
   }
@@ -3558,11 +3604,22 @@ function renderTargetAdmin(container) {
   }
   wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
   wrap.querySelector('#tgRefresh').onclick = load;
+  wrap.querySelector('#tgMirip').onchange = e => { miripSaja = e.target.checked; draw(); };
+  const minF = wrap.querySelector('#tgMinF');
+  if (minF) minF.onsubmit = async e => {
+    e.preventDefault();
+    const n = Number(wrap.querySelector('#tgMin').value);
+    if (!Number.isInteger(n) || n < 0 || n > 300) { toast('Isi angka 0 sampai 300', 'error'); return; }
+    try {
+      await callRpc('spmb_set_target_min', { p_pass: authPass('admin'), p_min: n });
+      cache.settings = { ...cache.settings, targetMin: n }; draw(); toast('Minimal target tersimpan', 'success');
+    } catch (err) { rpcFail('Gagal menyimpan. Pastikan setup_target_mirip.sql sudah dijalankan.', err); }
+  };
   wrap.querySelector('#tgXlsx').onclick = () => {
     const v = visible();
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input']]
-      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at)]));
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r)]));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
   };
   container.replaceChildren(wrap);
@@ -3676,7 +3733,7 @@ function viewWali() {
           ${kelasList.length > 1 ? `<select id="wKelas" class="${INPUT_CLS} sm:w-44"><option value="">Semua kelas</option>${kelasList.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}</select>` : ''}
         </div>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="wBelum" type="checkbox"> Hanya yang belum mengisi</label>
+          <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="wBelum" type="checkbox"> ${targetMin() ? 'Hanya yang belum capai minimal' : 'Hanya yang belum mengisi'}</label>
           <div class="flex gap-2">
             <button id="wRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
             <button id="wXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
@@ -3701,7 +3758,7 @@ function viewWali() {
   function filtered(all) {
     let v = all;
     if (kelasSel) v = v.filter(s => key(s.kelas) === key(kelasSel));
-    if (belumSaja) v = v.filter(s => !s.targets.length);
+    if (belumSaja) v = v.filter(s => s.targets.length < Math.max(1, targetMin()));
     const qq = q.trim().toLowerCase();
     if (qq) v = v.filter(s => (s.nama + ' ' + s.targets.map(t => [t.nama, t.sekolah, t.desa, t.kecamatan].join(' ')).join(' ')).toLowerCase().includes(qq));
     return v;
@@ -3711,9 +3768,10 @@ function viewWali() {
   }
   function draw() {
     const all = students();
-    const sudah = all.filter(s => s.targets.length).length;
+    const min = targetMin();
+    const sudah = all.filter(s => s.targets.length >= Math.max(1, min)).length;
     wrap.querySelector('#wStat').innerHTML = loaded
-      ? stat('Siswa di kelas', all.length, 'sky') + stat('Sudah mengisi', sudah, 'emerald') + stat('Belum mengisi', all.length - sudah, 'amber') + stat('Total target', rows.length, 'indigo')
+      ? stat('Siswa di kelas', all.length, 'sky') + stat(min ? `Capai minimal ${min}` : 'Sudah mengisi', sudah, 'emerald') + stat(min ? 'Belum capai minimal' : 'Belum mengisi', all.length - sudah, 'amber') + stat('Total target', rows.length, 'indigo')
       : '';
     const box = wrap.querySelector('#wList');
     if (!loaded) { box.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
@@ -3723,12 +3781,13 @@ function viewWali() {
       <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0"><p class="font-bold text-slate-900 dark:text-white break-words">${esc(s.nama)}</p><p class="text-xs text-slate-500 dark:text-slate-400">${esc(s.kelas || '-')}</p></div>
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 ${s.targets.length ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'}">${s.targets.length ? s.targets.length + ' target' : 'Belum mengisi'}</span>
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 ${s.targets.length >= Math.max(1, min) ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'}">${s.targets.length ? s.targets.length + (min ? ' / ' + min : '') + ' target' : 'Belum mengisi'}</span>
         </div>
         ${s.targets.length ? `<div class="mt-3 space-y-2">${s.targets.map(t => `
           <div class="pl-3 border-l-2 border-emerald-300 dark:border-emerald-500/40">
             <p class="text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">${esc(t.nama)} <span class="font-normal text-slate-500">— ${esc(t.sekolah)}</span></p>
             <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(t.desa || '-')} • RT ${esc(t.rt || '-')} / RW ${esc(t.rw || '-')} • Kec. ${esc(t.kecamatan || '-')} • ${esc(fmtD(t.created_at))}</p>
+            ${miripHtml(t, false)}
           </div>`).join('')}</div>` : ''}
       </div>`).join('');
   }
@@ -3749,9 +3808,9 @@ function viewWali() {
   wrap.querySelector('#wXlsx').onclick = () => {
     const v = filtered(students()).filter(s => s.targets.length);
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Tanggal Input']];
+    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan']];
     let n = 0;
-    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.rt, t.rw, t.kecamatan, fmtD(t.created_at)])));
+    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t)])));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_Kelas_${kelasList.join('_').replace(/[\\\/:*?"<>|\s]/g, '-')}.xlsx`);
   };
   document.getElementById('app').replaceChildren(wrap);
