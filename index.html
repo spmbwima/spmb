@@ -3405,16 +3405,17 @@ function renderMuridLogin() {
 // ===== Minimal target & penanda "berpotensi sama" (dihitung di database, lihat setup_target_mirip.sql) =====
 function targetMin() { return Number(DB.getSettings().targetMin) || 0; }
 const adaMirip = r => Array.isArray(r.mirip) && r.mirip.length > 0;
+const waktuInput = t => t ? new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 // sendiri = true bila yang melihat adalah siswa penginput baris tersebut
 function miripKalimat(r, m, sendiri) {
   const oleh = String(m.siswa_id) === String(r.siswa_id)
     ? (sendiri ? 'sudah kamu input sendiri' : 'diinput siswa yang sama')
     : `dibawa oleh <b>${esc(m.siswa_nama)}</b>${m.siswa_kelas ? ' (' + esc(m.siswa_kelas) + ')' : ''}`;
-  return `<b>${esc(m.nama)}</b> yang ${oleh} <span class="opacity-75">• ${esc(m.sekolah)}, Desa ${esc(m.desa || '-')}${m.dusun ? ', Dusun ' + esc(m.dusun) : ''} RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</span>`;
+  return `<b>${esc(m.nama)}</b> yang ${oleh}${m.input_ke ? ` — <b>input ke-${m.input_ke}</b>, ${esc(waktuInput(m.created_at))}` : ''} <span class="opacity-75">• ${esc(m.sekolah)}, Desa ${esc(m.desa || '-')}${m.dusun ? ', Dusun ' + esc(m.dusun) : ''} RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</span>`;
 }
 function miripHtml(r, sendiri) {
   if (!adaMirip(r)) return '';
-  return `<div class="mt-1.5 p-2 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs break-words">${r.mirip.map(m => `<p>⚠ Berpotensi sama dengan ${miripKalimat(r, m, sendiri)}</p>`).join('')}</div>`;
+  return `<div class="mt-1.5 p-2 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs break-words">${r.input_ke ? `<p class="font-bold">Data ini input ke-${r.input_ke} dari ${r.input_total}${r.input_ke === 1 ? ' (paling dulu)' : ''} • ${esc(waktuInput(r.created_at))}</p>` : ''}${r.mirip.map(m => `<p>⚠ Berpotensi sama dengan ${miripKalimat(r, m, sendiri)}</p>`).join('')}</div>`;
 }
 const miripTeks = r => (r.mirip || []).map(m => `${m.nama} (oleh ${m.siswa_nama}${m.siswa_kelas ? ', ' + m.siswa_kelas : ''})`).join('; ');
 
@@ -3560,7 +3561,7 @@ function viewMurid() {
       rows.unshift(r); form.reset(); drawList(); toast('Target tersimpan', 'success');
       if (adaMirip(r)) {
         muat();
-        confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b> berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
+        confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b>${r.input_ke ? ` (input ke-${r.input_ke} dari ${r.input_total})` : ''} berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
       }
     } catch (err) {
       if (isDenied(err)) return sessionExpired();
@@ -3653,9 +3654,9 @@ function renderTargetAdmin(container) {
         <p class="px-4 py-2 bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-sm font-bold">Kelompok ${g.no} • ${g.isi.length} input dari ${new Set(g.isi.map(r => r.siswa_id)).size} siswa</p>
         ${g.isi.map((r, i) => `<div class="px-4 py-3 flex items-start justify-between gap-3 border-t border-slate-200 dark:border-slate-800">
           <div class="min-w-0 break-words">
-            <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}${i === 0 ? ' <span class="ml-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px]">Input pertama</span>' : ''}</p>
+            <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] ${i === 0 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}">Input ke-${i + 1}${i === 0 ? ' (paling dulu)' : ''}</span></p>
             <p class="text-xs text-slate-600 dark:text-slate-300">${esc(r.sekolah)} • Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')}/RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
-            <p class="text-xs text-slate-500">Diinput <b>${esc(r.siswa_nama)}</b>${r.siswa_kelas ? ' (' + esc(r.siswa_kelas) + ')' : ''} • ${esc(fmtD(r.created_at))}</p>
+            <p class="text-xs text-slate-500">Diinput <b>${esc(r.siswa_nama)}</b>${r.siswa_kelas ? ' (' + esc(r.siswa_kelas) + ')' : ''} • ${esc(waktuInput(r.created_at))}</p>
           </div>${tombolHapus(r)}
         </div>`).join('')}
       </div>`).join('')}</div>`;
@@ -3732,8 +3733,8 @@ function renderTargetAdmin(container) {
       v = [...t].sort((a, b) => a.no - b.no).flatMap(g => g.isi);
     }
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok']]
-      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '']));
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '']));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
   };
   container.replaceChildren(wrap);
@@ -3962,9 +3963,9 @@ function viewWali() {
   wrap.querySelector('#wXlsx').onclick = () => {
     const v = filtered(students()).filter(s => s.targets.length);
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan']];
+    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan', 'Input Ke']];
     let n = 0;
-    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t)])));
+    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t), adaMirip(t) ? t.input_ke || '' : ''])));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_Kelas_${kelasList.join('_').replace(/[\\\/:*?"<>|\s]/g, '-')}.xlsx`);
   };
   document.getElementById('app').replaceChildren(wrap);

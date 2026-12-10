@@ -58,24 +58,46 @@ returns jsonb
 language sql security definer
 set search_path = public, extensions
 as $$
-  with k as (
+  with recursive k as (
     select t.*, spmb_kunci_sekolah(t.sekolah) as ks, spmb_kunci_desa(t.desa) as kd, spmb_kata_nama(t.nama) as kn
     from spmb_target t
   ),
-  m as (
-    select a.id, jsonb_agg(jsonb_build_object(
-             'id', b.id, 'nama', b.nama, 'sekolah', b.sekolah, 'desa', b.desa, 'dusun', b.dusun, 'rt', b.rt, 'rw', b.rw,
-             'siswa_id', b.siswa_id, 'siswa_nama', b.siswa_nama, 'siswa_kelas', b.siswa_kelas)
-             order by b.created_at) as mirip
+  e as (   -- pasangan yang mirip langsung
+    select a.id as dari, b.id as ke
     from k a
     join k b on b.id <> a.id and b.year is not distinct from a.year
             and b.ks = a.ks and b.kd = a.kd and b.kn && a.kn
-    where a.id = any(p_ids) and a.ks <> '' and a.kd <> ''
-    group by a.id
+    where a.ks <> '' and a.kd <> ''
+  ),
+  g(src, id) as (   -- kelompok tiap baris, termasuk yang tersambung berantai
+    select x, x from unnest(p_ids) x
+    union
+    select g.src, e.ke from g join e on e.dari = g.id
+  ),
+  u as (   -- urutan input di dalam kelompok (1 = paling dulu)
+    select g.src, g.id,
+           row_number() over (partition by g.src order by t.created_at, t.id) as no,
+           count(*) over (partition by g.src) as total
+    from g join spmb_target t on t.id = g.id
+  ),
+  m as (
+    select a.dari as id, jsonb_agg(jsonb_build_object(
+             'id', b.id, 'nama', b.nama, 'sekolah', b.sekolah, 'desa', b.desa, 'dusun', b.dusun, 'rt', b.rt, 'rw', b.rw,
+             'siswa_id', b.siswa_id, 'siswa_nama', b.siswa_nama, 'siswa_kelas', b.siswa_kelas,
+             'created_at', b.created_at, 'input_ke', u.no)
+             order by b.created_at, b.id) as mirip
+    from e a
+    join spmb_target b on b.id = a.ke
+    join u on u.src = a.dari and u.id = a.ke
+    where a.dari = any(p_ids)
+    group by a.dari
   )
-  select coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('mirip', coalesce(m.mirip, '[]'::jsonb))
-                            order by t.created_at desc), '[]'::jsonb)
-  from spmb_target t left join m on m.id = t.id
+  select coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object(
+           'mirip', coalesce(m.mirip, '[]'::jsonb), 'input_ke', u.no, 'input_total', u.total)
+           order by t.created_at desc), '[]'::jsonb)
+  from spmb_target t
+  join u on u.src = t.id and u.id = t.id
+  left join m on m.id = t.id
   where t.id = any(p_ids);
 $$;
 revoke all on function public.spmb_target_plus(uuid[]) from public, anon, authenticated;
