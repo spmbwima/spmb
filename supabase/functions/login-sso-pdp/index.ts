@@ -1,8 +1,12 @@
 // =========================================================
 // EDGE FUNCTION: login-sso-pdp  (project Supabase SPMB)
-// Masuk OTOMATIS ke SPMB dari PDP untuk dua peran:
+// Masuk OTOMATIS ke SPMB dari PDP untuk empat peran:
 //   - as = "siswa" : akun siswa PDP        -> Portal Siswa
-//   - as = "wali"  : guru yang menjadi wali kelas (tahun ajaran aktif) -> Portal Wali Kelas
+//   - as = "guru"  : akun guru PDP         -> Portal Guru (lihat pendaftar, input calon siswa,
+//                    edit/hapus miliknya sendiri). Bila ia wali kelas (tahun ajaran aktif),
+//                    tiket membawa daftar kelas -> tab Target Siswa Kelas muncul.
+//   - as = "ks"    : akun Kepala Sekolah   -> Portal Kepala Sekolah (hanya lihat pendaftar)
+//   - as = "wali"  : (lama) guru wali kelas -> Portal Wali Kelas, tetap didukung
 // Admin & Panitia TIDAK lewat sini (login manual dengan kata sandi).
 //
 // Alur: PDP mengirim token sesinya -> function memeriksanya ke project RAPOR
@@ -15,9 +19,10 @@
 // Wajib: matikan "Verify JWT" untuk function ini (SPMB memakai publishable key).
 // Prasyarat: setup_sso_pdp.sql sudah dijalankan (tabel spmb_sso_secret).
 //
-// Request (POST): { token: "<access token sesi PDP>", as: "siswa" | "wali" }
+// Request (POST): { token: "<access token sesi PDP>", as: "siswa" | "guru" | "ks" | "wali" }
 // Respons: { token: "sso....", role, me: { id, nama, kelas } }
-//   siswa: me.kelas = nama kelas (teks);  wali: me.kelas = [daftar nama kelas]
+//   siswa: me.kelas = nama kelas (teks);  guru/wali: me.kelas = [daftar nama kelas wali, bisa kosong];
+//   ks: me.kelas = []
 // =========================================================
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -63,7 +68,7 @@ Deno.serve(async (req: Request) => {
   const token = String(body.token ?? "");
   const sebagai = String(body.as ?? "");
   if (!token) return json({ error: "Sesi PDP tidak ditemukan. Masuk lagi ke PDP, lalu buka SPMB." }, 401);
-  if (sebagai !== "siswa" && sebagai !== "wali") return json({ error: "Peran tidak dikenal." }, 400);
+  if (!["siswa", "guru", "ks", "wali"].includes(sebagai)) return json({ error: "Peran tidak dikenal." }, 400);
 
   try {
     const rapor = createClient(RAPOR_URL, RAPOR_SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -94,17 +99,26 @@ Deno.serve(async (req: Request) => {
       const kelas = norm((sk?.[0] as any)?.kelas?.nama);
       me = { id: `rapor_s_${sw.id}`, nama: norm(sw.nama), kelas };
       payload = { r: "siswa", id: me.id, n: me.nama, k: kelas };
-    } else {
+    } else if (sebagai === "ks") {
       const { data: pr, error: pe } = await rapor.from("profiles").select("nama,role").eq("id", user.id).maybeSingle();
       if (pe) return json({ error: "Rapor: " + pe.message }, 400);
-      if (!pr || pr.role !== "guru") return json({ error: "Portal Wali Kelas hanya untuk guru yang memiliki penugasan wali kelas." }, 403);
+      if (!pr || pr.role !== "kepsek") return json({ error: "Portal Kepala Sekolah hanya untuk akun Kepala Sekolah." }, 403);
+      me = { id: `rapor_k_${user.id}`, nama: norm(pr.nama), kelas: [] };
+      payload = { r: "ks", id: me.id, n: me.nama };
+    } else {
+      // "guru" (semua guru) dan "wali" (lama: hanya guru yang punya penugasan wali kelas)
+      const { data: pr, error: pe } = await rapor.from("profiles").select("nama,role").eq("id", user.id).maybeSingle();
+      if (pe) return json({ error: "Rapor: " + pe.message }, 400);
+      if (!pr || pr.role !== "guru") {
+        return json({ error: sebagai === "guru" ? "Portal Guru hanya untuk akun guru." : "Portal Wali Kelas hanya untuk guru yang memiliki penugasan wali kelas." }, 403);
+      }
       const { data: wk, error: we } = await rapor.from("wali_kelas").select("kelas(nama)").eq("guru_id", user.id).eq("tahun_ajaran_id", ta.id);
       if (we) return json({ error: "Rapor: " + we.message }, 400);
       // deno-lint-ignore no-explicit-any
       const kl = [...new Set((wk ?? []).map((w: any) => norm(w.kelas?.nama)).filter(Boolean))];
-      if (!kl.length) return json({ error: "Anda tidak memiliki penugasan wali kelas pada tahun ajaran aktif." }, 403);
+      if (sebagai === "wali" && !kl.length) return json({ error: "Anda tidak memiliki penugasan wali kelas pada tahun ajaran aktif." }, 403);
       me = { id: `rapor_g_${user.id}`, nama: norm(pr.nama), kelas: kl };
-      payload = { r: "wali", id: me.id, n: me.nama, kl };
+      payload = { r: sebagai, id: me.id, n: me.nama, kl };
     }
 
     // 4) tiket bertanda tangan

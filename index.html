@@ -302,10 +302,10 @@ const PORTAL_ROLE_MAP = { siswa: 'murid', panitia: 'panitia', admin: 'admin' };
 const PORTAL_PARAM = PORTAL_ROLE_MAP[new URLSearchParams(location.search).get('portal')] || null;
 
 // ==== Masuk OTOMATIS dari PDP (Siswa & Wali Kelas) ====
-// PDP membuka halaman ini dengan #sso=<token sesi PDP>&as=siswa|wali&from=<alamat PDP>.
+// PDP membuka halaman ini dengan #sso=<token sesi PDP>&as=siswa|guru|ks|wali&from=<alamat PDP>.
 // Bagian # langsung dihapus dari alamat. Token ditukar ke tiket SPMB lewat Edge Function
 // login-sso-pdp (lihat ssoExchange). Admin & Panitia tidak lewat jalur ini (login manual).
-const SSO_ROLE_MAP = { siswa: 'murid', wali: 'wali' };
+const SSO_ROLE_MAP = { siswa: 'murid', wali: 'wali', guru: 'guru', ks: 'ks' };
 const SSO_HASH = (function () {
   const m = /^#(.+)$/.exec(location.hash || ''); if (!m) return null;
   const p = new URLSearchParams(m[1]);
@@ -319,7 +319,7 @@ if (SSO_HASH) {
 }
 if (PORTAL_PARAM && !SSO_HASH) { try { sessionStorage.removeItem('spmb_sso_lock'); } catch (e) { /* abaikan */ } } // link portal manual: lepas kunci SSO lama
 const SSO_LOCK = SSO_HASH ? SSO_ROLE_MAP[SSO_HASH.as]
-  : ((STUDENT_ONLY || PORTAL_PARAM) ? null : ((() => { try { const v = sessionStorage.getItem('spmb_sso_lock'); return (v === 'murid' || v === 'wali') ? v : null; } catch (e) { return null; } })()));
+  : ((STUDENT_ONLY || PORTAL_PARAM) ? null : ((() => { try { const v = sessionStorage.getItem('spmb_sso_lock'); return (v === 'murid' || v === 'wali' || v === 'guru' || v === 'ks') ? v : null; } catch (e) { return null; } })()));
 const PORTAL_LOCK = STUDENT_ONLY ? null : (SSO_LOCK || PORTAL_PARAM || null);
 function buildPortalLink(p) { return location.href.split('#')[0].split('?')[0] + '?portal=' + p; }
 // Peran awal / tujuan setelah keluar: link umum -> formulir; link portal -> login portal itu; selain itu -> beranda 4 portal
@@ -399,7 +399,7 @@ function defaultSlides() {
   ];
 }
 function mapSubRow(r) {
-  return { id: r.id, regNo: r.reg_no, data: r.data || {}, source: r.source || 'siswa', verified: !!r.verified, withdrawn: !!r.withdrawn, year: r.year, createdAt: r.created_at, verifiedAt: r.verified_at || null, withdrawnAt: r.withdrawn_at || null };
+  return { id: r.id, regNo: r.reg_no, data: r.data || {}, source: r.source || 'siswa', verified: !!r.verified, withdrawn: !!r.withdrawn, year: r.year, createdAt: r.created_at, verifiedAt: r.verified_at || null, withdrawnAt: r.withdrawn_at || null, ownerId: r.owner_id || '', ownerNama: r.owner_nama || '' };
 }
 
 // ===== Akses data lewat fungsi database ber-sandi (lihat setup_keamanan.sql) =====
@@ -3283,7 +3283,7 @@ function renderSettings(container) {
 // =====================================================================
 // 4 PORTAL: Pendaftaran Umum | Portal Siswa | Portal Panitia | Portal Admin
 // =====================================================================
-const ROLE_LABEL = { home: 'Pilih Portal', siswa: 'Pendaftaran Umum', murid: 'Portal Siswa', wali: 'Portal Wali Kelas', panitia: 'Panel Panitia', admin: 'Panel Admin' };
+const ROLE_LABEL = { home: 'Pilih Portal', siswa: 'Pendaftaran Umum', murid: 'Portal Siswa', wali: 'Portal Wali Kelas', guru: 'Portal Guru', ks: 'Portal Kepala Sekolah', panitia: 'Panel Panitia', admin: 'Panel Admin' };
 const INPUT_CLS = 'w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all text-sm';
 
 function viewHome() {
@@ -3789,7 +3789,7 @@ async function ssoExchange() {
       throw new Error(msg);
     }
     if (!data || data.error || !data.token) throw new Error((data && data.error) || 'Gagal masuk otomatis');
-    const key = SSO_HASH.as === 'siswa' ? 'siswa' : 'wali';
+    const key = SSO_HASH.as;   // siswa | guru | ks | wali
     sessionStorage.setItem(`spmb_${key}_auth`, '1');
     sessionStorage.setItem(`spmb_${key}_pw`, data.token);   // tiket bertanda tangan (bukan kata sandi)
     sessionStorage.setItem(`spmb_${key}_me`, JSON.stringify(data.me));
@@ -3802,7 +3802,7 @@ async function ssoExchange() {
 // Keluar dari sesi PDP-SPMB: bersihkan sesi, lalu kembali ke PDP (atau muat ulang bila alamat PDP tidak diketahui)
 function ssoKeluar() {
   const from = pdpFrom();
-  ['siswa', 'wali'].forEach(logoutSession);
+  ['siswa', 'wali', 'guru', 'ks'].forEach(logoutSession);
   try { sessionStorage.removeItem('spmb_sso_lock'); sessionStorage.removeItem('spmb_pdp_from'); } catch (e) { /* abaikan */ }
   if (from) location.href = from; else location.replace(location.pathname);
 }
@@ -3822,9 +3822,13 @@ function waliPass() { return sessionStorage.getItem('spmb_wali_pw') || ''; }
 function waliLogged() { return sessionStorage.getItem('spmb_wali_auth') === '1' && !!waliMe(); }
 
 // Portal Wali Kelas: melihat (hanya baca) target siswa dari kelas yang diampu
-function viewWali() {
-  if (!waliLogged()) return viewSsoInfo('Sesi berakhir', 'Sesi masuk dari PDP sudah berakhir. Buka kembali SPMB dari PDP.');
-  const me = waliMe();
+// opts (opsional): { sesi: 'wali' | 'guru', embedded: true, mount: node => ... }
+// embedded = dipasang sebagai tab di Portal Guru (tanpa kartu judul & tombol keluar sendiri).
+function viewWali(opts) {
+  opts = opts || {};
+  const SK = opts.sesi || 'wali', embedded = !!opts.embedded;
+  if (!ssoLogged(SK)) return viewSsoInfo('Sesi berakhir', 'Sesi masuk dari PDP sudah berakhir. Buka kembali SPMB dari PDP.');
+  const me = ssoMe(SK);
   const kelasList = Array.isArray(me.kelas) ? me.kelas : (me.kelas ? [me.kelas] : []);
   const key = s => String(s || '').trim().toLowerCase();
   const kset = new Set(kelasList.map(key));
@@ -3835,6 +3839,7 @@ function viewWali() {
   const fmtD = t => t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const wrap = el(`
     <div class="max-w-4xl mx-auto space-y-6">
+      ${embedded ? '' : `
       <div class="glass-panel rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span class="text-xs font-bold uppercase text-teal-600 dark:text-teal-400">Portal Wali Kelas</span>
@@ -3843,6 +3848,7 @@ function viewWali() {
         </div>
         <button id="outBtn" type="button" class="px-4 py-2 bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-sm self-start sm:self-auto">${pdpFrom() ? 'Kembali ke PDP' : 'Keluar'}</button>
       </div>
+      `}
       <div id="wStat" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
       <div class="glass-panel rounded-3xl p-6 space-y-4">
         <div class="flex flex-col sm:flex-row gap-3 sm:items-center">
@@ -3933,14 +3939,14 @@ function viewWali() {
   }
   function load() {
     loaded = false; draw();
-    callRpc('spmb_target_wali', { p_pass: waliPass() })
+    callRpc('spmb_target_wali', { p_pass: ssoPass(SK) })
       .then(d => { rows = Array.isArray(d) ? d : []; loaded = true; draw(); })
       .catch(err => {
-        if (isDenied(err)) { logoutSession('wali'); toast('Sesi berakhir. Buka kembali SPMB dari PDP.', 'error'); return renderApp(); }
+        if (isDenied(err)) { logoutSession(SK); toast('Sesi berakhir. Buka kembali SPMB dari PDP.', 'error'); return renderApp(); }
         loaded = true; draw(); rpcFail('Gagal memuat target. Pastikan setup_sso_pdp.sql sudah dijalankan.', err);
       });
   }
-  wrap.querySelector('#outBtn').onclick = ssoKeluar;
+  { const ob = wrap.querySelector('#outBtn'); if (ob) ob.onclick = ssoKeluar; }
   const ulang = () => { urut = 0; draw(); };
   wrap.querySelector('#wQ').oninput = e => { q = e.target.value; ulang(); };
   const ks = wrap.querySelector('#wKelas'); if (ks) ks.onchange = e => { kelasSel = e.target.value; ulang(); };
@@ -3968,7 +3974,311 @@ function viewWali() {
     v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t), adaMirip(t) ? t.input_ke || '' : ''])));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_Kelas_${kelasList.join('_').replace(/[\\\/:*?"<>|\s]/g, '-')}.xlsx`);
   };
+  if (embedded && opts.mount) opts.mount(wrap); else document.getElementById('app').replaceChildren(wrap);
+  load();
+}
+
+// =====================================================================
+// PORTAL GURU & KEPALA SEKOLAH (masuk otomatis dari PDP)
+//   Kepala Sekolah : hanya lihat data calon siswa yang sudah terinput.
+//   Guru           : lihat daftar pendaftar, input calon siswa (form sama dengan panitia),
+//                    edit/hapus HANYA data yang ia input sendiri. (Dijaga juga di database.)
+//   Guru wali kelas: ditambah tab "Target Siswa Kelas" (sama dengan Portal Wali Kelas).
+// =====================================================================
+function ssoMe(k) { try { return JSON.parse(sessionStorage.getItem(`spmb_${k}_me`) || 'null'); } catch (e) { return null; } }
+function ssoPass(k) { return sessionStorage.getItem(`spmb_${k}_pw`) || ''; }
+function ssoLogged(k) { return sessionStorage.getItem(`spmb_${k}_auth`) === '1' && !!ssoMe(k); }
+
+function viewStaf(kind) {
+  const isGuru = kind === 'guru';
+  if (!ssoLogged(kind)) return viewSsoInfo('Sesi berakhir', 'Sesi masuk dari PDP sudah berakhir. Buka kembali SPMB dari PDP.');
+  const me = ssoMe(kind);
+  const kelasList = (isGuru && Array.isArray(me.kelas)) ? me.kelas : [];
+  const schema = DB.getSchema();
+  const tone = isGuru ? 'teal' : 'indigo';
+  let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false;
+  let yearFilter = String(DB.getSettings().year || 'ALL');
+
+  const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
+  const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
+  const statusBadge = s => s.withdrawn
+    ? '<span class="px-2 py-1 rounded text-xs font-bold bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400">Cabut Berkas/Keluar</span>'
+    : `<span class="px-2 py-1 rounded text-xs font-bold ${s.verified ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'}">${s.verified ? 'Terverifikasi' : 'Pending'}</span>`;
+
+  const wrap = el(`
+    <div class="space-y-6">
+      <div class="glass-panel rounded-3xl p-6 flex flex-col sm:flex-row justify-between gap-4">
+        <div>
+          <span class="text-xs font-bold uppercase text-${tone}-600 dark:text-${tone}-400">${isGuru ? 'Portal Guru' : 'Portal Kepala Sekolah'}</span>
+          <h2 class="font-display text-2xl font-bold text-slate-900 dark:text-white">${isGuru ? 'Calon Siswa Baru' : 'Data Calon Siswa'}</h2>
+          <p class="text-sm text-slate-600 dark:text-slate-400">${esc(me.nama)}${kelasList.length ? ' • Wali kelas ' + esc(kelasList.join(', ')) : ''}${isGuru ? '' : ' • hanya lihat'}</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 self-start">
+          <select id="yearFilter" class="appearance-none px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm focus:outline-none focus:ring-2 focus:ring-${tone}-500"></select>
+          ${isGuru ? `<button id="addBtn" type="button" class="px-4 py-2 rounded-xl bg-${tone}-600 hover:bg-${tone}-700 text-white font-bold text-sm shadow-lg">+ Input Calon Siswa</button>` : ''}
+          <button id="outBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-sm">${pdpFrom() ? 'Kembali ke PDP' : 'Keluar'}</button>
+        </div>
+      </div>
+      ${kelasList.length ? `
+      <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
+        <button data-stab="list" type="button" class="stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
+        <button data-stab="target" type="button" class="stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target Siswa Kelas</button>
+      </div>` : ''}
+      <div id="tabList"><div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div></div>
+      <div id="tabTarget" class="hidden"></div>
+      <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
+        <a href="${esc(buildPortalLink('panitia'))}" target="_blank" rel="noopener" class="font-bold underline">Panitia</a> •
+        <a href="${esc(buildPortalLink('admin'))}" target="_blank" rel="noopener" class="font-bold underline">Admin</a></p>
+    </div>
+  `);
+
+  const years = () => {
+    const set = new Set(rows.map(s => s.year).filter(Boolean));
+    if (DB.getSettings().year) set.add(String(DB.getSettings().year));
+    return [...set].sort().reverse();
+  };
+  function drawYears() {
+    const sel = wrap.querySelector('#yearFilter');
+    const aktif = String(DB.getSettings().year || '');
+    sel.innerHTML = '<option value="ALL">Semua Tahun Ajaran</option>' +
+      years().map(y => `<option value="${esc(y)}">Tahun Ajaran ${esc(y)}${String(y) === aktif ? ' (Aktif)' : ''}</option>`).join('');
+    sel.value = [...sel.options].some(o => o.value === yearFilter) ? yearFilter : 'ALL';
+    yearFilter = sel.value;
+  }
+
+  function denied(err) {
+    if (!isDenied(err)) return false;
+    logoutSession(kind);
+    toast('Sesi berakhir. Buka kembali SPMB dari PDP.', 'error');
+    renderApp();
+    return true;
+  }
+
+  // ---- Detail (hanya baca) ----
+  function showDetail(entry) {
+    const fmtVal = (f, v) => {
+      if (f.type === 'checkbox') return (v === true || v === 'true') ? 'Ya' : 'Belum';
+      if (v === undefined || v === null || v === '') return '';
+      if (f.type === 'date' && /^\d{4}-\d{2}-\d{2}/.test(String(v))) {
+        const d = new Date(v); if (!isNaN(d)) return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+      }
+      return String(v);
+    };
+    const item = (label, val, wide) => `
+      <div class="${wide ? 'sm:col-span-2 ' : ''}p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+        <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">${esc(label)}</p>
+        <p class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 whitespace-pre-line break-words">${val ? esc(val) : '<span class="text-slate-400 italic font-normal">Belum diisi</span>'}</p>
+      </div>`;
+    const known = new Set(schema.map(f => f.id));
+    let body = '';
+    schema.forEach(f => {
+      if (f.type === 'heading') {
+        body += `<h4 class="sm:col-span-2 pt-2 text-sm font-display font-bold text-slate-800 dark:text-white border-b border-slate-200 dark:border-slate-700 pb-1">${esc(f.label)}</h4>`;
+        return;
+      }
+      body += item(f.label, fmtVal(f, entry.data[f.id]), f.type === 'textarea' || f.type === 'cari');
+    });
+    const extra = Object.keys(entry.data || {}).filter(k => !known.has(k) && !k.endsWith('__other'));
+    if (extra.length) {
+      body += `<h4 class="sm:col-span-2 pt-2 text-sm font-display font-bold text-slate-800 dark:text-white border-b border-slate-200 dark:border-slate-700 pb-1">Data Lainnya</h4>`;
+      extra.forEach(k => { const v = entry.data[k]; body += item(k, typeof v === 'boolean' ? (v ? 'Ya' : 'Belum') : (v == null ? '' : String(v)), true); });
+    }
+    const status = entry.withdrawn ? 'Cabut Berkas/Keluar' : (entry.verified ? 'Terverifikasi' : 'Pending (belum terverifikasi)');
+    const info = item('No. Pendaftaran', entry.regNo) + item('Tahun Ajaran', entry.year) + item('Status', status) +
+      item('Sumber Input', sumber(entry)) + item('Tanggal Daftar', entry.createdAt ? new Date(entry.createdAt).toLocaleString('id-ID') : '');
+    const ov = el(`
+      <div class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/70">
+        <div role="dialog" aria-modal="true" class="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl">
+          <div class="flex justify-between items-start gap-4 p-5 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <p class="text-xs font-bold uppercase text-slate-500">Detail Pendaftar</p>
+              <h3 class="font-display text-xl font-bold text-slate-900 dark:text-white">${esc(entry.data.nama || '-')}</h3>
+            </div>
+            <button type="button" data-x="close" class="text-2xl leading-none text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Tutup">&times;</button>
+          </div>
+          <div class="p-5 overflow-y-auto space-y-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${info}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${body}</div>
+          </div>
+          <div class="flex flex-wrap justify-end gap-2 p-4 border-t border-slate-200 dark:border-slate-800">
+            ${mine(entry) ? '<button type="button" data-x="edit" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Edit</button>' : ''}
+            <button type="button" data-x="close" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm">Tutup</button>
+          </div>
+        </div>
+      </div>`);
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    const close = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
+    ov.onclick = e => {
+      if (e.target === ov) return close();
+      const b = e.target.closest('button[data-x]'); if (!b) return;
+      close();
+      if (b.dataset.x === 'edit') openForm(entry);
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(ov);
+  }
+
+  // ---- Form input / ubah (sama dengan form panitia) ----
+  function openForm(ext) {
+    if (!isGuru) return;
+    if (ext && !mine(ext)) { toast('Anda hanya bisa mengubah data yang Anda input sendiri.', 'error'); return; }
+    wrap.querySelector('#tabList').classList.remove('hidden');
+    wrap.querySelector('#tabTarget').classList.add('hidden');
+    const box = el(`
+      <div class="space-y-6">
+        <div class="flex justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+          <h3 class="font-bold text-lg text-slate-900 dark:text-white">${ext ? 'Ubah' : 'Tambah'} Data Calon Siswa</h3>
+          <button id="cancel" type="button" class="text-sm font-bold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">Batal</button>
+        </div>
+        <form id="eForm" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          ${schema.map(f => renderFieldInput(f, ext ? ext.data[f.id] : '')).join('')}
+          <div class="md:col-span-2 flex justify-end"><button type="submit" class="px-6 py-2.5 rounded-xl bg-${tone}-600 hover:bg-${tone}-700 text-white font-bold text-sm disabled:opacity-60">Simpan</button></div>
+        </form>
+      </div>
+    `);
+    box.querySelector('#cancel').onclick = renderList;
+    box.querySelector('#eForm').onsubmit = async e => {
+      e.preventDefault();
+      const d = collectForm(e.target, schema);
+      const btn = e.target.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        if (ext) {
+          const ok = await callRpc('spmb_guru_update', { p_pass: ssoPass(kind), p_id: String(ext.id), p_data: d });
+          if (!ok) { toast('Tidak bisa menyimpan: data bukan milik Anda atau sudah dihapus.', 'error'); btn.disabled = false; btn.textContent = 'Simpan'; return; }
+          const i = rows.findIndex(x => x.id === ext.id); if (i > -1) rows[i] = { ...rows[i], data: d };
+          toast('Perubahan tersimpan', 'success');
+        } else {
+          const r = await callRpc('spmb_guru_add', { p_pass: ssoPass(kind), p_data: d });
+          const entry = mapSubRow(r); rows.unshift(entry);
+          toast(`Data tersimpan. No. Registrasi: ${entry.regNo || '-'}`, 'success');
+        }
+        drawYears(); renderList();
+      } catch (err) {
+        btn.disabled = false; btn.textContent = 'Simpan';
+        if (denied(err)) return;
+        rpcFail('Gagal menyimpan ke server. Pastikan setup_guru_ks.sql sudah dijalankan.', err);
+      }
+    };
+    wrap.querySelector('#pContent').replaceChildren(box);
+    window.scrollTo(0, 0);
+  }
+
+  // ---- Daftar pendaftar ----
+  function renderList() {
+    const extraFields = schema.filter(f => f.type === 'select' || f.type === 'checkbox');
+    const table = el(`
+      <div class="space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+          <input type="text" id="s" placeholder="Cari no. daftar / nama..." value="${esc(q)}" class="w-full sm:w-72 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-${tone}-500">
+          ${isGuru ? `<label class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><input id="mineOnly" type="checkbox" class="rounded" ${onlyMine ? 'checked' : ''}> Hanya yang saya input</label>` : ''}
+          <button id="reload" type="button" class="sm:ml-auto px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
+        </div>
+        <p id="count" class="text-xs text-slate-500"></p>
+        <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+          <table class="grid-table text-left text-sm">
+            <thead class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold uppercase text-xs">
+              <tr>
+                <th class="p-2">No. Daftar</th><th class="p-2">Nama</th><th class="p-2">Th. Ajaran</th><th class="p-2">Status</th><th class="p-2">Diinput Oleh</th>
+                ${extraFields.map(f => `<th class="p-2">${esc(f.label)}</th>`).join('')}
+                <th class="p-2 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="rows" class="divide-y divide-slate-200 dark:divide-slate-800 text-slate-800 dark:text-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    `);
+    const cols = 6 + extraFields.length;
+    function visible() {
+      const t = q.trim().toLowerCase();
+      return rows
+        .filter(s => (yearFilter === 'ALL' || String(s.year) === yearFilter) && (!onlyMine || mine(s)) &&
+          (!t || String(s.regNo || '').toLowerCase().includes(t) || String((s.data && s.data.nama) || '').toLowerCase().includes(t)))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    }
+    function drawRows() {
+      const tb = table.querySelector('#rows');
+      if (!loaded) { tb.innerHTML = `<tr><td colspan="${cols}" class="p-6 text-center text-slate-500">Memuat...</td></tr>`; return; }
+      const vis = visible();
+      table.querySelector('#count').textContent = `Menampilkan ${vis.length} dari ${rows.length} pendaftar.`;
+      if (!vis.length) { tb.innerHTML = `<tr><td colspan="${cols}" class="p-6 text-center text-slate-500">Belum ada data untuk tahun ajaran / pencarian ini.</td></tr>`; return; }
+      tb.innerHTML = vis.map(s => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 ${s.withdrawn ? 'bg-rose-50 dark:bg-rose-500/10' : ''}">
+          <td class="p-2 font-mono font-bold text-sky-700 dark:text-sky-300 whitespace-nowrap">${esc(s.regNo || '')}</td>
+          <td class="p-2 font-bold text-slate-900 dark:text-white min-w-[140px]">${esc(s.data.nama || '-')}</td>
+          <td class="p-2 text-sm whitespace-nowrap">${esc(s.year || '-')}</td>
+          <td class="p-2 whitespace-nowrap">${statusBadge(s)}</td>
+          <td class="p-2 text-xs whitespace-nowrap ${mine(s) ? 'font-bold text-teal-700 dark:text-teal-300' : 'text-slate-500'}">${esc(mine(s) ? 'Saya' : sumber(s))}</td>
+          ${extraFields.map(f => {
+            const v = s.data[f.id];
+            return f.type === 'checkbox'
+              ? `<td class="p-2 text-center text-xs font-bold">${(v === true || v === 'true') ? '✓ Ya' : 'Belum'}</td>`
+              : `<td class="p-2 text-sm">${esc(v || '-')}</td>`;
+          }).join('')}
+          <td class="p-2"><div class="flex flex-wrap gap-1 justify-center">
+            <button data-id="${esc(s.id)}" data-act="dt" type="button" class="text-xs px-2 py-1 bg-sky-600 text-white rounded font-bold">Detail</button>
+            ${mine(s) ? `<button data-id="${esc(s.id)}" data-act="e" type="button" class="text-xs px-2 py-1 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded font-bold">Edit</button>
+            <button data-id="${esc(s.id)}" data-act="d" type="button" class="text-xs px-2 py-1 border-2 border-rose-600 text-rose-700 dark:text-rose-300 dark:border-rose-400 rounded font-bold">Hapus</button>` : ''}
+          </div></td>
+        </tr>`).join('');
+    }
+    table.querySelector('#s').oninput = e => { q = e.target.value; drawRows(); };
+    const mo = table.querySelector('#mineOnly'); if (mo) mo.onchange = e => { onlyMine = e.target.checked; drawRows(); };
+    table.querySelector('#reload').onclick = load;
+    table.onclick = async e => {
+      const b = e.target.closest('button[data-act]'); if (!b) return;
+      const entry = rows.find(x => String(x.id) === b.dataset.id); if (!entry) return;
+      if (b.dataset.act === 'dt') return showDetail(entry);
+      if (b.dataset.act === 'e') return openForm(entry);
+      if (b.dataset.act === 'd') {
+        if (!mine(entry)) { toast('Anda hanya bisa menghapus data yang Anda input sendiri.', 'error'); return; }
+        const ok = await confirmAction({ title: 'Hapus data calon siswa?', message: `<b>${esc(entry.data.nama || '-')}</b> (${esc(entry.regNo || '')}) akan <b>dihapus permanen</b> dan tidak bisa dikembalikan.`, okLabel: 'Ya, Hapus', tone: 'danger' });
+        if (!ok) return;
+        try {
+          const done = await callRpc('spmb_guru_delete', { p_pass: ssoPass(kind), p_id: String(entry.id) });
+          if (!done) { toast('Gagal menghapus: data bukan milik Anda atau sudah tidak ada.', 'error'); return; }
+          rows = rows.filter(x => x.id !== entry.id);
+          drawYears(); drawRows(); toast('Data dihapus', 'success');
+        } catch (err) { if (!denied(err)) rpcFail('Gagal menghapus di server.', err); }
+      }
+    };
+    drawRows();
+    wrap.querySelector('#pContent').replaceChildren(table);
+  }
+
+  function load() {
+    loaded = false; renderList();
+    callRpc('spmb_sso_list', { p_pass: ssoPass(kind) })
+      .then(d => { rows = (Array.isArray(d) ? d : []).map(mapSubRow); loaded = true; drawYears(); renderList(); })
+      .catch(err => {
+        if (denied(err)) return;
+        loaded = true; renderList();
+        rpcFail('Gagal memuat data pendaftar. Pastikan setup_guru_ks.sql sudah dijalankan.', err);
+      });
+  }
+
+  // ---- Tab (hanya muncul untuk guru wali kelas) ----
+  function setTab(t) {
+    wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
+    wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
+    if (t === 'target' && !waliBuilt) {
+      waliBuilt = true;
+      viewWali({ sesi: kind, embedded: true, mount: node => wrap.querySelector('#tabTarget').replaceChildren(node) });
+    }
+    wrap.querySelectorAll('.stab-btn').forEach(b => {
+      const a = b.dataset.stab === t;
+      b.className = `stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`;
+    });
+  }
+  wrap.querySelectorAll('.stab-btn').forEach(b => b.onclick = () => { if (b.dataset.stab === 'list') renderList(); setTab(b.dataset.stab); });
+  wrap.querySelector('#yearFilter').onchange = e => { yearFilter = e.target.value; renderList(); };
+  { const ab = wrap.querySelector('#addBtn'); if (ab) ab.onclick = () => openForm(); }
+  wrap.querySelector('#outBtn').onclick = ssoKeluar;
+
+  drawYears();
   document.getElementById('app').replaceChildren(wrap);
+  if (kelasList.length) setTab('list');
   load();
 }
 
@@ -3993,13 +4303,15 @@ function renderApp() {
   updateHeader();
   if (SSO_ERROR) return viewSsoInfo('Tidak bisa masuk otomatis', SSO_ERROR);
   // Panel panitia/admin memakai lebar layar penuh (tabel tidak perlu digeser); form siswa tetap rapi di tengah
-  { const wide = currentRole === 'panitia' || currentRole === 'admin';
+  { const wide = currentRole === 'panitia' || currentRole === 'admin' || currentRole === 'guru' || currentRole === 'ks';
     [document.getElementById('app'), document.getElementById('hdrInner')].forEach(n => { if (!n) return; n.classList.toggle('max-w-7xl', !wide); n.classList.toggle('max-w-none', wide); });
     const ap = document.getElementById('app'); if (ap) { ap.classList.toggle('lg:px-8', !wide); ap.classList.toggle('lg:px-6', wide); } }
   if (currentRole === 'home') viewHome();
   else if (currentRole === 'siswa') viewSiswa();
   else if (currentRole === 'murid') viewMurid();
   else if (currentRole === 'wali') viewWali();
+  else if (currentRole === 'guru') viewStaf('guru');
+  else if (currentRole === 'ks') viewStaf('ks');
   else if (currentRole === 'panitia') viewPanitia();
   else viewAdmin();
 }
