@@ -244,7 +244,7 @@ window.SCHOOL_LOGO_B64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAFo
       <div class="relative" id="roleSwitcher">
         <button id="settingsBtn" aria-haspopup="true" aria-expanded="false" class="flex items-center gap-2.5 px-3.5 sm:px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium text-xs sm:text-sm transition-all duration-200 active:scale-95 shadow-sm">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span id="roleLabel">Portal Siswa</span>
+          <span id="roleLabel">Pilih Portal</span>
           <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
         </button>
 
@@ -253,8 +253,14 @@ window.SCHOOL_LOGO_B64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAFo
             <p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Pilih Akses Pengguna</p>
           </div>
           <div class="py-1">
+            <button data-role="home" class="role-opt w-full text-left px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+              <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg> Beranda (Pilih Portal)
+            </button>
             <button data-role="siswa" class="role-opt w-full text-left px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
-              <svg class="w-4 h-4 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg> Formulir Siswa
+              <svg class="w-4 h-4 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg> Pendaftaran Umum
+            </button>
+            <button data-role="murid" class="role-opt w-full text-left px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+              <svg class="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0121 17.5M12 14l-6.16-3.422A12.083 12.083 0 003 17.5M12 14v7"/></svg> Portal Siswa
             </button>
             <button data-role="panitia" class="role-opt w-full text-left px-4 py-2.5 text-sm text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
               <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> Portal Panitia
@@ -290,6 +296,13 @@ const STUDENT_ONLY = new URLSearchParams(location.search).get('mode') === 'siswa
 function buildStudentLink() {
   return location.href.split('#')[0].split('?')[0] + '?mode=siswa';
 }
+// ==== Link khusus portal login: ?portal=siswa | panitia | admin ====
+// Hanya menampilkan halaman login portal itu saja (menu pindah portal disembunyikan).
+const PORTAL_ROLE_MAP = { siswa: 'murid', panitia: 'panitia', admin: 'admin' };
+const PORTAL_LOCK = STUDENT_ONLY ? null : (PORTAL_ROLE_MAP[new URLSearchParams(location.search).get('portal')] || null);
+function buildPortalLink(p) { return location.href.split('#')[0].split('?')[0] + '?portal=' + p; }
+// Peran awal / tujuan setelah keluar: link umum -> formulir; link portal -> login portal itu; selain itu -> beranda 4 portal
+function homeRole() { return STUDENT_ONLY ? 'siswa' : (PORTAL_LOCK || 'home'); }
 
 // ==== Supabase connection ====
 const SUPABASE_URL = 'https://xrvkhamqarbtxismmxrs.supabase.co';
@@ -405,7 +418,7 @@ function clearPrivate() {
   cache.subs = []; cache.fee = null; cache.kop = ''; cache.kepsek = []; cache.waGroup = { link: '', note: '' };
 }
 function logoutSession(role) {
-  sessionStorage.removeItem(`spmb_${role}_auth`); sessionStorage.removeItem(`spmb_${role}_pw`);
+  sessionStorage.removeItem(`spmb_${role}_auth`); sessionStorage.removeItem(`spmb_${role}_pw`); sessionStorage.removeItem(`spmb_${role}_me`);
   if (!sessionStorage.getItem('spmb_admin_pw') && !sessionStorage.getItem('spmb_panitia_pw')) clearPrivate();
 }
 
@@ -1142,6 +1155,7 @@ function viewPanitia() {
         <button data-ptab="rekap" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekapitulasi</button>
         <button data-ptab="guru" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekap per Guru</button>
         <button data-ptab="list" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
+        <button data-ptab="target" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target Siswa</button>
       </div>
 
       <div id="tabGuru" class="hidden space-y-4">
@@ -1166,6 +1180,8 @@ function viewPanitia() {
         <div id="statCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
         <div id="breakdownCards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
       </div>
+
+      <div id="tabTarget" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
 
       <div id="tabList" class="hidden">
         <div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div>
@@ -1431,7 +1447,7 @@ function viewPanitia() {
   wrap.querySelector('#waBtn').onclick = () => openWaModal();
   wrap.querySelector('#guruWa').onclick = () => openWaModal('guru');
 
-  wrap.querySelector('#outBtn').onclick = () => { logoutSession('panitia'); currentRole='siswa'; renderApp(); };
+  wrap.querySelector('#outBtn').onclick = () => { logoutSession('panitia'); currentRole=homeRole(); renderApp(); };
   // Tab Panel Panitia: Rekapitulasi (statistik) dan Data Pendaftar (daftar masuk) dipisah
   let ptab = 'rekap';
   function setPtab(t) {
@@ -1439,6 +1455,8 @@ function viewPanitia() {
     wrap.querySelector('#tabRekap').classList.toggle('hidden', t !== 'rekap');
     wrap.querySelector('#tabGuru').classList.toggle('hidden', t !== 'guru');
     wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
+    wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
+    if (t === 'target') renderTargetAdmin(wrap.querySelector('#tabTarget'));
     wrap.querySelectorAll('.ptab-btn').forEach(b => {
       const a = b.dataset.ptab === t;
       b.className = `ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`;
@@ -1805,7 +1823,7 @@ function viewAdmin() {
         <button id="outBtn" class="px-4 py-2 bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-sm">Keluar</button>
       </div>
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
-        ${[{id:'form', l:'Form Builder'},{id:'data', l:'Data (CSV)'},{id:'guru_siswa', l:'Data Guru/Siswa'},{id:'fee', l:'Rekap Fee Sponsor'},{id:'smp', l:'Data SMP'},{id:'kepsek', l:'Nomor WA Kepsek'},{id:'wagroup', l:'Grup WA Siswa Baru'},{id:'slideshow', l:'Slideshow'},{id:'settings', l:'Pengaturan'}].map(t => `
+        ${[{id:'form', l:'Form Builder'},{id:'data', l:'Data (CSV)'},{id:'guru_siswa', l:'Data Guru/Siswa'},{id:'target', l:'Target Siswa'},{id:'fee', l:'Rekap Fee Sponsor'},{id:'smp', l:'Data SMP'},{id:'kepsek', l:'Nomor WA Kepsek'},{id:'wagroup', l:'Grup WA Siswa Baru'},{id:'slideshow', l:'Slideshow'},{id:'settings', l:'Pengaturan'}].map(t => `
           <button data-tab="${t.id}" class="tab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">${t.l}</button>
         `).join('')}
       </div>
@@ -1813,7 +1831,7 @@ function viewAdmin() {
     </div>
   `);
 
-  wrap.querySelector('#outBtn').onclick = () => { logoutSession('admin'); currentRole='siswa'; renderApp(); };
+  wrap.querySelector('#outBtn').onclick = () => { logoutSession('admin'); currentRole=homeRole(); renderApp(); };
   
   function updateTabs() {
     wrap.querySelectorAll('.tab-btn').forEach(b => {
@@ -1824,6 +1842,7 @@ function viewAdmin() {
     if(activeTab==='form') renderFormBuilder(c);
     if(activeTab==='data') renderDataTable(c);
     if(activeTab==='guru_siswa') renderGuruSiswaAdmin(c);
+    if(activeTab==='target') renderTargetAdmin(c);
     if(activeTab==='fee') renderFeeAdmin(c);
     if(activeTab==='smp') renderSmpAdmin(c);
     if(activeTab==='kepsek') renderKepsekAdmin(c);
@@ -3171,6 +3190,7 @@ function renderSettings(container) {
       <select id="pwRole" class="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
         <option value="panitia">Kata sandi Panitia</option>
         <option value="admin">Kata sandi Admin</option>
+        <option value="siswa">Kata sandi Siswa (Portal Siswa)</option>
       </select>
       <input type="password" id="pwCur" required autocomplete="current-password" placeholder="Kata sandi Admin saat ini" class="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
       <input type="password" id="pwNew" required minlength="6" autocomplete="new-password" placeholder="Kata sandi baru (min. 6 karakter)" class="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
@@ -3188,7 +3208,7 @@ function renderSettings(container) {
     if (data !== true) { toast('Kata sandi Admin saat ini salah', 'error'); return; }
     if (role === 'admin') sessionStorage.setItem('spmb_admin_pw', nw);
     pwCard.reset();
-    toast('Kata sandi ' + (role === 'admin' ? 'Admin' : 'Panitia') + ' diperbarui', 'success');
+    toast('Kata sandi ' + (role === 'admin' ? 'Admin' : role === 'siswa' ? 'Siswa' : 'Panitia') + ' diperbarui', 'success');
   };
   const resetCard = el(`
     <form class="max-w-sm mt-8 p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 space-y-3">
@@ -3216,7 +3236,314 @@ function renderSettings(container) {
       else rpcFail(err.message || 'Gagal mereset nomor pendaftaran', err);
     }
   };
-  container.replaceChildren(linkCard, form, pwCard, resetCard);
+  const portalCard = el(`
+    <div class="max-w-sm mb-8 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 space-y-3">
+      <div>
+        <p class="text-sm font-bold text-slate-900 dark:text-white">Link Login Per Portal</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Tiap link langsung membuka halaman login portalnya saja, tanpa menu pindah portal.</p>
+      </div>
+      ${[['siswa', 'Portal Siswa'], ['panitia', 'Portal Panitia'], ['admin', 'Portal Admin']].map(([p, l]) => `
+        <div class="space-y-1">
+          <p class="text-xs font-semibold text-slate-700 dark:text-slate-300">${l}</p>
+          <div class="flex gap-2">
+            <input type="text" readonly value="${esc(buildPortalLink(p))}" class="flex-1 min-w-0 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white">
+            <button type="button" data-copy="${esc(buildPortalLink(p))}" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-lg text-xs">Salin</button>
+          </div>
+        </div>`).join('')}
+    </div>
+  `);
+  portalCard.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Link disalin', 'success'); } catch (e) { toast('Gagal menyalin link', 'error'); }
+  });
+  container.replaceChildren(linkCard, portalCard, form, pwCard, resetCard);
+}
+
+// =====================================================================
+// 4 PORTAL: Pendaftaran Umum | Portal Siswa | Portal Panitia | Portal Admin
+// =====================================================================
+const ROLE_LABEL = { home: 'Pilih Portal', siswa: 'Pendaftaran Umum', murid: 'Portal Siswa', panitia: 'Panel Panitia', admin: 'Panel Admin' };
+const INPUT_CLS = 'w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 transition-all text-sm';
+
+function viewHome() {
+  const s = DB.getSettings();
+  const ic = {
+    siswa: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
+    murid: 'M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0121 17.5M12 14l-6.16-3.422A12.083 12.083 0 003 17.5M12 14v7',
+    panitia: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+    admin: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z'
+  };
+  const cards = [
+    { role: 'siswa', title: 'Pendaftaran Umum', desc: 'Untuk calon siswa baru: isi formulir pendaftaran dan cek status pendaftaran.', tone: 'sky', tag: 'Tanpa login' },
+    { role: 'murid', title: 'Portal Siswa', desc: 'Login siswa untuk mengisi target calon siswa baru (nama, sekolah, desa, RT/RW, kecamatan).', tone: 'emerald', tag: 'Login' },
+    { role: 'panitia', title: 'Portal Panitia', desc: 'Verifikasi pendaftar, rekapitulasi, dan data target siswa.', tone: 'amber', tag: 'Login' },
+    { role: 'admin', title: 'Portal Admin', desc: 'Pengaturan formulir, data master, fee, dan kata sandi.', tone: 'indigo', tag: 'Login' }
+  ];
+  const wrap = el(`
+    <div class="max-w-4xl mx-auto space-y-8">
+      <div class="text-center space-y-2">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-100 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/20 text-sky-700 dark:text-sky-400 text-xs font-bold">
+          <span class="w-2 h-2 rounded-full bg-sky-500"></span> SPMB ${esc(s.year)}
+        </div>
+        <h2 class="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">Pilih Portal</h2>
+        <p class="text-slate-600 dark:text-slate-400 text-sm max-w-xl mx-auto">${esc(s.schoolName)}</p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+        ${cards.map(c => `
+          <button type="button" data-go="${c.role}" class="glass-panel rounded-3xl p-6 text-left space-y-4 hover:-translate-y-0.5 hover:shadow-xl transition-all border border-transparent hover:border-${c.tone}-400/50">
+            <div class="flex items-center justify-between">
+              <div class="w-12 h-12 rounded-2xl bg-${c.tone}-100 dark:bg-${c.tone}-500/20 text-${c.tone}-600 dark:text-${c.tone}-400 flex items-center justify-center">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${ic[c.role]}"/></svg>
+              </div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${c.tag}</span>
+            </div>
+            <div>
+              <h3 class="font-display text-xl font-bold text-slate-900 dark:text-white">${c.title}</h3>
+              <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">${c.desc}</p>
+            </div>
+            <span class="inline-flex items-center gap-1 text-sm font-bold text-${c.tone}-600 dark:text-${c.tone}-400">Buka <span aria-hidden="true">→</span></span>
+          </button>`).join('')}
+      </div>
+    </div>
+  `);
+  wrap.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { currentRole = b.dataset.go; renderApp(); window.scrollTo(0, 0); });
+  document.getElementById('app').replaceChildren(wrap);
+}
+
+// ===== Portal Siswa: sesi =====
+function muridMe() { try { return JSON.parse(sessionStorage.getItem('spmb_siswa_me') || 'null'); } catch (e) { return null; } }
+function muridPass() { return sessionStorage.getItem('spmb_siswa_pw') || ''; }
+function muridLogged() { return sessionStorage.getItem('spmb_siswa_auth') === '1' && !!muridMe(); }
+function isDenied(e) { return !!e && (e.code === '42501' || /Tidak berwenang/.test(e.message || '')); }
+
+function renderMuridLogin() {
+  const siswaList = (DB.getGuruSiswaList() || []).filter(it => it.jenis === 'Siswa' && String(it.nama || '').trim());
+  let picked = null;
+  const wrap = el(`
+    <div class="max-w-sm mx-auto mt-12 glass-panel p-8 rounded-3xl space-y-6">
+      <div class="text-center space-y-1">
+        <h3 class="font-display font-bold text-2xl text-slate-900 dark:text-white">Login Siswa</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Masuk untuk mengisi target calon siswa baru.</p>
+      </div>
+      <form id="lF" class="space-y-4">
+        <div class="relative space-y-1.5">
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Nama Siswa</label>
+          <input id="mNama" type="text" autocomplete="off" required placeholder="Ketik nama Anda, lalu pilih..." class="${INPUT_CLS}">
+          <div id="mDd" class="hidden absolute z-30 mt-1 w-full max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-xl"></div>
+          <p id="mPicked" class="hidden text-xs font-semibold text-emerald-600 dark:text-emerald-400"></p>
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Kata Sandi</label>
+          <input type="password" id="pw" required autocomplete="current-password" placeholder="Kata sandi siswa" class="${INPUT_CLS}">
+        </div>
+        <button type="submit" class="w-full p-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-xl">Masuk</button>
+      </form>
+      ${PORTAL_LOCK ? '' : '<div class="text-center"><button id="bck" type="button" class="text-xs text-slate-500 font-bold">← Kembali</button></div>'}
+    </div>
+  `);
+  const inp = wrap.querySelector('#mNama'), dd = wrap.querySelector('#mDd'), pk = wrap.querySelector('#mPicked');
+  let shown = [];
+  function draw() {
+    const q = inp.value.trim().toLowerCase();
+    shown = (q ? siswaList.filter(it => it.nama.toLowerCase().includes(q)) : siswaList).slice(0, 8);
+    dd.innerHTML = shown.length
+      ? shown.map((it, i) => `<button type="button" data-i="${i}" class="mOpt w-full text-left px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200">${esc(it.nama)}${it.ket ? ` <span class="text-xs text-slate-400">(${esc(it.ket)})</span>` : ''}</button>`).join('')
+      : `<div class="px-3 py-2.5 text-xs text-slate-400">${siswaList.length ? 'Nama tidak ditemukan.' : 'Data siswa belum tersedia. Hubungi admin.'}</div>`;
+    dd.classList.remove('hidden');
+  }
+  inp.oninput = () => { picked = null; pk.classList.add('hidden'); draw(); };
+  inp.onfocus = draw;
+  dd.onclick = e => {
+    const b = e.target.closest('.mOpt'); if (!b) return;
+    const it = shown[+b.dataset.i];
+    picked = { id: it.id || ('nm:' + it.nama.toLowerCase() + '|' + String(it.ket || '').toLowerCase()), nama: it.nama, kelas: it.ket || '' };
+    inp.value = it.nama;
+    pk.textContent = '✓ ' + it.nama + (it.ket ? ' — ' + it.ket : '');
+    pk.classList.remove('hidden'); dd.classList.add('hidden');
+  };
+  wrap.addEventListener('click', e => { if (!e.target.closest('#mNama, #mDd')) dd.classList.add('hidden'); });
+  const bck = wrap.querySelector('#bck'); if (bck) bck.onclick = () => { currentRole = homeRole(); renderApp(); };
+  wrap.querySelector('#lF').onsubmit = async e => {
+    e.preventDefault();
+    if (!picked) { toast('Pilih nama Anda dari daftar yang muncul', 'error'); inp.focus(); return; }
+    const btn = wrap.querySelector('button[type=submit]'), pw = wrap.querySelector('#pw').value;
+    btn.disabled = true; btn.textContent = 'Memeriksa...';
+    const { data, error } = await supabaseClient.rpc('spmb_login', { p_role: 'siswa', p_pass: pw });
+    btn.disabled = false; btn.textContent = 'Masuk';
+    if (error) { console.error(error); toast('Gagal menghubungi server. Pastikan setup_portal_siswa.sql sudah dijalankan.', 'error'); return; }
+    if (data === true) {
+      sessionStorage.setItem('spmb_siswa_auth', '1');
+      sessionStorage.setItem('spmb_siswa_pw', pw);
+      sessionStorage.setItem('spmb_siswa_me', JSON.stringify(picked));
+      renderApp();
+    } else toast('Kata sandi salah!', 'error');
+  };
+  document.getElementById('app').replaceChildren(wrap);
+}
+
+// ===== Portal Siswa: isi & kelola Target Siswa =====
+function viewMurid() {
+  if (!muridLogged()) return renderMuridLogin();
+  const me = muridMe();
+  let rows = [], loaded = false;
+  const fields = [
+    { id: 'nama', label: 'Nama', type: 'text', required: true },
+    { id: 'sekolah', label: 'Sekolah', type: 'cari', source: 'smp', multi: false, required: true },
+    { id: 'desa', label: 'Desa', type: 'text', required: true },
+    { id: 'rt', label: 'RT', type: 'angka', required: true },
+    { id: 'rw', label: 'RW', type: 'angka', required: true },
+    { id: 'kecamatan', label: 'Kecamatan', type: 'text', required: true }
+  ];
+  const fmtD = t => t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const wrap = el(`
+    <div class="max-w-3xl mx-auto space-y-6">
+      <div class="glass-panel rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span class="text-xs font-bold uppercase text-emerald-600 dark:text-emerald-400">Portal Siswa</span>
+          <h2 class="font-display text-2xl font-bold text-slate-900 dark:text-white">Target Siswa</h2>
+          <p class="text-sm text-slate-600 dark:text-slate-400">${esc(me.nama)}${me.kelas ? ' • ' + esc(me.kelas) : ''}</p>
+        </div>
+        <button id="outBtn" type="button" class="px-4 py-2 bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-sm self-start sm:self-auto">Keluar</button>
+      </div>
+
+      <div class="glass-panel rounded-3xl p-6 sm:p-8 space-y-6">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Tambah Target</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Isi data calon siswa baru yang Anda targetkan untuk mendaftar.</p>
+        </div>
+        <form id="tF" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">${fields.map(f => renderFieldInput(f, '')).join('')}</div>
+          <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+            <button type="submit" class="w-full sm:w-auto px-8 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm shadow-lg shadow-emerald-500/30">Simpan Target</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="glass-panel rounded-3xl p-6 sm:p-8 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Target Saya</h3>
+          <span id="cnt" class="px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold"></span>
+        </div>
+        <div id="lst" class="space-y-2"></div>
+      </div>
+    </div>
+  `);
+
+  function sessionExpired() { logoutSession('siswa'); toast('Sesi login tidak valid / sandi berubah. Silakan masuk lagi.', 'error'); renderApp(); }
+
+  function drawList() {
+    wrap.querySelector('#cnt').textContent = loaded ? rows.length + ' target' : '';
+    const box = wrap.querySelector('#lst');
+    if (!loaded) { box.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    if (!rows.length) { box.innerHTML = '<p class="text-sm text-slate-500">Belum ada target. Isi formulir di atas untuk menambahkan.</p>'; return; }
+    box.innerHTML = rows.map(r => `
+      <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+        <div class="min-w-0 space-y-0.5">
+          <p class="font-bold text-slate-900 dark:text-white break-words">${esc(r.nama)}</p>
+          <p class="text-sm text-slate-600 dark:text-slate-300 break-words">${esc(r.sekolah)}</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400 break-words">Desa ${esc(r.desa || '-')} • RT ${esc(r.rt || '-')} / RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
+          <p class="text-[11px] text-slate-400">${esc(fmtD(r.created_at))}</p>
+        </div>
+        <button type="button" data-del="${esc(r.id)}" class="px-3 py-1.5 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>
+      </div>`).join('');
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
+      const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (${esc(row.sekolah)}) akan dihapus.`, okLabel: 'Ya, Hapus', tone: 'danger' });
+      if (!ok) return;
+      try {
+        await callRpc('spmb_target_delete', { p_pass: muridPass(), p_siswa_id: me.id, p_id: String(row.id) });
+        rows = rows.filter(x => x !== row); drawList(); toast('Target dihapus', 'success');
+      } catch (err) { if (isDenied(err)) return sessionExpired(); rpcFail('Gagal menghapus target', err); }
+    });
+  }
+
+  const form = wrap.querySelector('#tF');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const data = collectForm(form, fields);
+    Object.keys(data).forEach(k => data[k] = String(data[k] || '').trim());
+    const btn = form.querySelector('button[type=submit]'), lbl = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Menyimpan...';
+    try {
+      const r = await callRpc('spmb_target_add', { p_pass: muridPass(), p_siswa_id: me.id, p_siswa_nama: me.nama, p_siswa_kelas: me.kelas || '', p_row: data });
+      rows.unshift(r); form.reset(); drawList(); toast('Target tersimpan', 'success');
+    } catch (err) {
+      if (isDenied(err)) return sessionExpired();
+      rpcFail(err.message || 'Gagal menyimpan target', err);
+    } finally { btn.disabled = false; btn.textContent = lbl; }
+  };
+  wrap.querySelector('#outBtn').onclick = () => { logoutSession('siswa'); currentRole = homeRole(); renderApp(); };
+
+  document.getElementById('app').replaceChildren(wrap);
+  drawList();
+  callRpc('spmb_target_my', { p_pass: muridPass(), p_siswa_id: me.id })
+    .then(d => { rows = Array.isArray(d) ? d : []; loaded = true; drawList(); })
+    .catch(err => { if (isDenied(err)) return sessionExpired(); loaded = true; drawList(); rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); });
+}
+
+// ===== Panitia / Admin: daftar Target Siswa =====
+function renderTargetAdmin(container) {
+  let rows = [], query = '', loaded = false;
+  const fmtD = t => t ? new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const wrap = el(`
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Target Siswa</h3>
+          <p class="text-xs text-slate-500 max-w-md">Calon siswa yang diinput siswa lewat Portal Siswa: nama, sekolah, desa, RT/RW, kecamatan.</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="tgRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
+          <button id="tgXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
+        </div>
+      </div>
+      <input type="text" id="tgQ" placeholder="Cari nama, sekolah, desa, kecamatan, atau penginput..." class="w-full sm:w-96 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
+      <p id="tgInfo" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
+      <div id="tgBody" class="overflow-x-auto"></div>
+    </div>
+  `);
+  const hay = r => [r.nama, r.sekolah, r.desa, r.kecamatan, r.siswa_nama, r.siswa_kelas].join(' ').toLowerCase();
+  const visible = () => { const q = query.trim().toLowerCase(); return q ? rows.filter(r => hay(r).includes(q)) : rows; };
+  function draw() {
+    const body = wrap.querySelector('#tgBody'), info = wrap.querySelector('#tgInfo');
+    if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    const v = visible();
+    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (query.trim() ? ` (dari total ${rows.length} target)` : '');
+    if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
+    body.innerHTML = `<table class="grid-table text-sm min-w-full">
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
+        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2"></th>
+      </tr></thead>
+      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr>
+        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
+        <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
+        <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
+        <td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>
+      </tr>`).join('')}</tbody></table>`;
+    body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
+      const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (diinput ${esc(row.siswa_nama)}) akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
+      if (!ok) return;
+      try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); }
+      catch (err) { rpcFail('Gagal menghapus target', err); }
+    });
+  }
+  async function load() {
+    loaded = false; draw();
+    try { const d = await callRpc('spmb_target_all', { p_pass: authPass('panitia') }); rows = Array.isArray(d) ? d : []; }
+    catch (err) { rows = []; rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); }
+    loaded = true; draw();
+  }
+  wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
+  wrap.querySelector('#tgRefresh').onclick = load;
+  wrap.querySelector('#tgXlsx').onclick = () => {
+    const v = visible();
+    if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at)]));
+    buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
+  };
+  container.replaceChildren(wrap);
+  load();
 }
 
 function renderLogin(role) {
@@ -3228,10 +3555,10 @@ function renderLogin(role) {
         <input type="password" id="pw" required placeholder="Kata Sandi" class="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-center">
         <button type="submit" class="w-full p-3 bg-${isA?'indigo':'amber'}-500 text-white font-bold rounded-xl">Masuk</button>
       </form>
-      <button id="bck" class="text-xs text-slate-500 font-bold">← Batal</button>
+      ${PORTAL_LOCK ? '' : '<button id="bck" class="text-xs text-slate-500 font-bold">← Batal</button>'}
     </div>
   `);
-  wrap.querySelector('#bck').onclick = () => { currentRole='siswa'; renderApp(); };
+  { const b = wrap.querySelector('#bck'); if (b) b.onclick = () => { currentRole=homeRole(); renderApp(); }; }
   wrap.querySelector('#lF').onsubmit = async e => {
     e.preventDefault();
     const btn = wrap.querySelector('button[type=submit]'), pw = wrap.querySelector('#pw').value;
@@ -3252,14 +3579,14 @@ function renderLogin(role) {
   document.getElementById('app').replaceChildren(wrap);
 }
 
-let currentRole = 'siswa';
+let currentRole = homeRole();
 
 function updateHeader() {
   const s = DB.getSettings();
   document.getElementById('schoolName').textContent = s.schoolName;
   document.getElementById('yearTag').textContent = 'SPMB ' + s.year;
   document.getElementById('footerYear').textContent = new Date().getFullYear();
-  const rl = document.getElementById('roleLabel'); if (rl) rl.textContent = currentRole === 'siswa' ? 'Portal Siswa' : currentRole === 'panitia' ? 'Panel Panitia' : 'Panel Admin';
+  const rl = document.getElementById('roleLabel'); if (rl) rl.textContent = ROLE_LABEL[currentRole] || 'Pilih Portal';
 
   const logoSrc = window.SCHOOL_LOGO_B64 || s.logo;
   const logoImg = document.getElementById('customLogoImg'), defaultIcon = document.getElementById('defaultLogoIcon');
@@ -3269,20 +3596,23 @@ function updateHeader() {
 
 function renderApp() {
   if (STUDENT_ONLY) currentRole = 'siswa'; // kunci: tidak bisa pindah ke panitia/admin
+  else if (PORTAL_LOCK) currentRole = PORTAL_LOCK; // link portal: terkunci ke satu portal
   updateHeader();
   // Panel panitia/admin memakai lebar layar penuh (tabel tidak perlu digeser); form siswa tetap rapi di tengah
-  { const wide = currentRole !== 'siswa';
+  { const wide = currentRole === 'panitia' || currentRole === 'admin';
     [document.getElementById('app'), document.getElementById('hdrInner')].forEach(n => { if (!n) return; n.classList.toggle('max-w-7xl', !wide); n.classList.toggle('max-w-none', wide); });
     const ap = document.getElementById('app'); if (ap) { ap.classList.toggle('lg:px-8', !wide); ap.classList.toggle('lg:px-6', wide); } }
-  if (currentRole === 'siswa') viewSiswa();
+  if (currentRole === 'home') viewHome();
+  else if (currentRole === 'siswa') viewSiswa();
+  else if (currentRole === 'murid') viewMurid();
   else if (currentRole === 'panitia') viewPanitia();
   else viewAdmin();
 }
 
 document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
-document.getElementById('brandHomeBtn').addEventListener('click', () => { currentRole = 'siswa'; renderApp(); });
+document.getElementById('brandHomeBtn').addEventListener('click', () => { currentRole = homeRole(); renderApp(); });
 
-if (STUDENT_ONLY) {
+if (STUDENT_ONLY || PORTAL_LOCK) {
   document.getElementById('roleSwitcher')?.remove(); // hapus menu Portal Siswa/Panitia/Admin dari DOM
 } else {
   const setBtn = document.getElementById('settingsBtn'), setMenu = document.getElementById('settingsMenu');
