@@ -109,6 +109,7 @@
   #welcomeSplash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 20px; cursor: pointer; overflow: hidden;
     background: #0ea5e9; background-image: linear-gradient(160deg, #38bdf8 0%, #0ea5e9 48%, #2563eb 100%); color: #fff; transition: opacity .6s ease, visibility .6s; }
   #welcomeSplash.out { opacity: 0; visibility: hidden; pointer-events: none; }
+  html.no-splash #welcomeSplash { display: none !important; }
   #welcomeSplash .orb { position: absolute; border-radius: 9999px; opacity: .55; animation: wsFloat 7s ease-in-out infinite; }
   #welcomeSplash .orb.o1 { width: 320px; height: 320px; top: -100px; left: -90px; background: radial-gradient(circle, rgba(253,224,71,.6) 0%, rgba(253,224,71,0) 70%); }
   #welcomeSplash .orb.o2 { width: 400px; height: 400px; bottom: -130px; right: -110px; background: radial-gradient(circle, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 70%); animation-delay: -3s; }
@@ -155,6 +156,13 @@
 
 <body class="min-h-full flex flex-col antialiased bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-300 selection:bg-sky-500 selection:text-white">
 
+<script>
+// Animasi pembuka hanya untuk link umum (?mode=siswa atau #siswa). Semua portal/role lain: tanpa animasi.
+(function () {
+  var umum = new URLSearchParams(location.search).get('mode') === 'siswa' || location.hash === '#siswa';
+  if (!umum) document.documentElement.classList.add('no-splash');
+})();
+</script>
 <div id="welcomeSplash" role="dialog" aria-label="Sugeng Rawuh, selamat datang di SPMB WIMA 2027/2028">
   <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span>
   <div class="ws-confetti" id="wsConfetti" aria-hidden="true"></div>
@@ -176,6 +184,7 @@ window.SCHOOL_LOGO_B64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAFo
 (function () {
   var sp = document.getElementById('welcomeSplash');
   if (!sp) return;
+  if (document.documentElement.classList.contains('no-splash')) { sp.remove(); return; }
   // Confetti & kilau (ringan, tanpa filter)
   var cf = document.getElementById('wsConfetti');
   if (cf) {
@@ -3535,8 +3544,14 @@ function viewMurid() {
           <p class="text-[11px] text-slate-400">${esc(fmtD(r.created_at))}</p>
           ${miripHtml(r, true)}
         </div>
-        <button type="button" data-del="${esc(r.id)}" class="px-3 py-1.5 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>
+        <div class="flex flex-col gap-2 flex-shrink-0">
+          <button type="button" data-edit="${esc(r.id)}" class="px-3 py-1.5 bg-sky-100 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded-lg font-bold text-xs">Edit</button>
+          <button type="button" data-del="${esc(r.id)}" class="px-3 py-1.5 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button>
+        </div>
       </div>`).join('');
+    box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+      const row = rows.find(x => String(x.id) === b.dataset.edit); if (row) bukaEdit(row);
+    });
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
       const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (${esc(row.sekolah)}) akan dihapus.`, okLabel: 'Ya, Hapus', tone: 'danger' });
@@ -3547,6 +3562,55 @@ function viewMurid() {
         muat(); // penanda "berpotensi sama" pada baris lain ikut diperbarui
       } catch (err) { if (isDenied(err)) return sessionExpired(); rpcFail('Gagal menghapus target', err); }
     });
+  }
+
+  // Edit target yang sudah tersimpan (dialog berisi form terisi data lama)
+  function bukaEdit(row) {
+    const ov = el(`
+      <div class="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/70 p-4">
+        <div role="dialog" aria-modal="true" class="w-full max-w-2xl mx-auto my-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-6 sm:p-8 space-y-6">
+          <div>
+            <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Edit Target</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Ubah data target yang sudah tersimpan, lalu tekan Simpan Perubahan.</p>
+          </div>
+          <form id="eF" class="space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">${fields.map(f => renderFieldInput(f, row[f.id] ?? '')).join('')}</div>
+            <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button type="button" data-batal class="px-6 py-3 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Batal</button>
+              <button type="submit" class="px-8 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm shadow-lg shadow-emerald-500/30">Simpan Perubahan</button>
+            </div>
+          </form>
+        </div>
+      </div>`);
+    const onKey = e => { if (e.key === 'Escape') tutup(); };
+    const tutup = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
+    document.addEventListener('keydown', onKey);
+    ov.onclick = e => { if (e.target === ov) tutup(); };
+    ov.querySelector('[data-batal]').onclick = tutup;
+    const ef = ov.querySelector('#eF');
+    ef.onsubmit = async e => {
+      e.preventDefault();
+      const data = collectForm(ef, fields);
+      Object.keys(data).forEach(k => data[k] = String(data[k] || '').trim());
+      const btn = ef.querySelector('button[type=submit]'), lbl = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        const r = await callRpc('spmb_target_update', { p_pass: muridPass(), p_siswa_id: me.id, p_id: String(row.id), p_row: data });
+        const i = rows.findIndex(x => String(x.id) === String(row.id));
+        if (i >= 0) rows[i] = r;
+        tutup(); drawList(); toast('Perubahan target tersimpan', 'success');
+        muat(); // penanda "berpotensi sama" ikut diperbarui
+        if (adaMirip(r)) {
+          confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b>${r.input_ke ? ` (input ke-${r.input_ke} dari ${r.input_total})` : ''} berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
+        }
+      } catch (err) {
+        if (isDenied(err)) { tutup(); return sessionExpired(); }
+        rpcFail(err.message || 'Gagal menyimpan perubahan', err);
+        btn.disabled = false; btn.textContent = lbl;
+      }
+    };
+    document.body.appendChild(ov);
+    ov.querySelector('input[name="nama"]').focus();
   }
 
   const form = wrap.querySelector('#tF');
