@@ -2559,7 +2559,7 @@ function renderGuruSiswaAdmin(container) {
       items = JSON.parse(JSON.stringify(cache.guruSiswa)); sel.clear();
       query = ''; wrap.querySelector('#q').value = '';
       draw();
-      info.textContent = `Sinkron selesai (TA ${data.tahun_ajaran}): ${data.guru} guru, ${data.siswa} siswa` + (data.dilewati_duplikat ? `, ${data.dilewati_duplikat} dilewati karena sudah ada manual` : '') + '.';
+      info.textContent = `Sinkron selesai (TA ${data.tahun_ajaran}): ${data.guru} guru, ${data.siswa} siswa aktif` + (data.siswa_nonaktif ? ` (${data.siswa_nonaktif} siswa nonaktif tidak diambil)` : '') + (data.dilewati_duplikat ? `, ${data.dilewati_duplikat} dilewati karena sudah ada manual` : '') + '.';
       toast('Sinkron dari Rapor berhasil', 'success');
     } catch (err) {
       console.error(err);

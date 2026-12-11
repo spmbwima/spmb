@@ -2,7 +2,8 @@
 // EDGE FUNCTION: sync-rapor  (project Supabase SPMB)
 // Menarik DATA saja dari project RAPORWIMA:
 //   - Guru   : nama (+ keterangan "Wali Kelas <kelas>" bila menjadi wali kelas)
-//   - Siswa  : nama + kelas (tahun ajaran aktif di rapor)
+//   - Siswa  : nama + kelas (tahun ajaran aktif di rapor), HANYA siswa berstatus aktif
+//              (status "aktif", tanpa membedakan huruf besar/kecil; status kosong dianggap aktif)
 // lalu menyimpannya ke tabel spmb_lists (id = 'guru_siswa'), yaitu
 // daftar yang dipakai tab "Data Guru/Siswa" dan field bertipe "Cari".
 //
@@ -17,7 +18,7 @@
 //   - Baris hasil sinkron diberi penanda src = "rapor" dan id stabil
 //     (rapor_g_<id guru> / rapor_s_<id siswa>).
 //   - Setiap sinkron, baris ber-src "rapor" DIGANTI dengan data terbaru
-//     (siswa yang pindah/lulus otomatis hilang dari daftar).
+//     (siswa yang pindah/lulus/nonaktif otomatis hilang dari daftar).
 //   - Data yang diisi manual oleh admin (tanpa src) TIDAK disentuh.
 //     Bila nama+jenis sama dengan data manual, baris rapor dilewati.
 //   - Hanya admin SPMB (cek kata sandi admin di spmb_settings).
@@ -98,7 +99,7 @@ Deno.serve(async (req: Request) => {
     // deno-lint-ignore no-explicit-any
     const skRows: any[] = await fetchAll((f, t) =>
       rapor.from("siswa_kelas")
-        .select("siswa(id,nama), kelas(nama)")
+        .select("siswa(id,nama,status), kelas(nama)")
         .eq("tahun_ajaran_id", ta.id).order("id").range(f, t)
     );
     // deno-lint-ignore no-explicit-any
@@ -127,10 +128,14 @@ Deno.serve(async (req: Request) => {
 
     const siswa: Item[] = [];
     const seenSiswa = new Set<string>();
+    let nonaktif = 0;
     for (const r of skRows) {
       const s = r.siswa;
       const nama = norm(s?.nama);
       if (!s || !nama || seenSiswa.has(s.id)) continue;
+      // hanya siswa aktif (status kosong dianggap aktif, sama seperti login-sso-pdp)
+      const stat = lower(s.status);
+      if (stat && stat !== "aktif") { seenSiswa.add(s.id); nonaktif++; continue; }
       seenSiswa.add(s.id);
       siswa.push({ id: `rapor_s_${s.id}`, nama, jenis: "Siswa", ket: norm(r.kelas?.nama), src: "rapor" });
     }
@@ -159,6 +164,7 @@ Deno.serve(async (req: Request) => {
       tahun_ajaran: `${ta.nama} ${ta.semester ?? ""}`.trim(),
       guru: guruFinal.length,
       siswa: siswaFinal.length,
+      siswa_nonaktif: nonaktif,
       manual: manual.length,
       dilewati_duplikat: duplikat,
       total: items.length,
