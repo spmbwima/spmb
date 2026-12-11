@@ -21,7 +21,7 @@
 //     (siswa yang pindah/lulus/nonaktif otomatis hilang dari daftar).
 //   - Data yang diisi manual oleh admin (tanpa src) TIDAK disentuh.
 //     Bila nama+jenis sama dengan data manual, baris rapor dilewati.
-//   - Hanya admin SPMB (cek kata sandi admin di spmb_settings).
+//   - Hanya admin SPMB (cek kata sandi admin lewat fungsi spmb_login, tabel spmb_auth).
 //
 // Request (POST): { admin_pass: "<kata sandi admin SPMB>", tahun_ajaran_id?: "<uuid>" }
 // =========================================================
@@ -76,11 +76,13 @@ Deno.serve(async (req: Request) => {
   const body = await req.json().catch(() => ({}));
   const spmb = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
-  // --- hanya admin SPMB ---
-  const { data: st, error: stErr } = await spmb.from("spmb_settings").select("admin_pass").eq("id", 1).single();
-  if (stErr) return json({ error: "Gagal membaca pengaturan SPMB: " + stErr.message }, 500);
-  const adminPass = st?.admin_pass ?? "admin123";
-  if (!body.admin_pass || String(body.admin_pass) !== String(adminPass)) {
+  // --- hanya admin SPMB (sandi disimpan ter-hash di spmb_auth; cek lewat fungsi spmb_login) ---
+  if (!body.admin_pass) {
+    return json({ error: "Hanya admin yang boleh menyinkronkan data (kata sandi admin salah)." }, 403);
+  }
+  const { data: okAdmin, error: authErr } = await spmb.rpc("spmb_login", { p_role: "admin", p_pass: String(body.admin_pass) });
+  if (authErr) return json({ error: "Gagal memeriksa sandi admin: " + authErr.message + " (pastikan setup_auth.sql sudah dijalankan)" }, 500);
+  if (okAdmin !== true) {
     return json({ error: "Hanya admin yang boleh menyinkronkan data (kata sandi admin salah)." }, 403);
   }
 
