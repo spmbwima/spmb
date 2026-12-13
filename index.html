@@ -4062,9 +4062,9 @@ function viewStaf(kind) {
   const tone = isGuru ? 'teal' : 'indigo';
   let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false;
   let yearFilter = String(DB.getSettings().year || 'ALL');
-  // Tab: Kepala Sekolah = Rekapitulasi + Data Pendaftar; Guru wali kelas = Data Pendaftar + Target Siswa Kelas
+  // Tab: Kepala Sekolah = Rekapitulasi + Data Pendaftar; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
   const stabs = isGuru
-    ? (kelasList.length ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'target', l: 'Target Siswa Kelas' }] : [])
+    ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
     : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
@@ -4091,10 +4091,10 @@ function viewStaf(kind) {
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         ${stabs.map(t => `<button data-stab="${t.id}" type="button" class="stab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">${t.l}</button>`).join('')}
       </div>` : ''}
-      ${isGuru ? '' : `<div id="tabRekap" class="space-y-6">
+      <div id="tabRekap" class="space-y-6 hidden">
         <div id="statCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
         <div id="breakdownCards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-      </div>`}
+      </div>
       <div id="tabList"><div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div></div>
       <div id="tabTarget" class="hidden"></div>
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
@@ -4235,7 +4235,7 @@ function viewStaf(kind) {
     window.scrollTo(0, 0);
   }
 
-  // ---- Rekapitulasi / statistik (sama dengan tab Rekapitulasi di Panel Panitia; hanya Kepala Sekolah) ----
+  // ---- Rekapitulasi / statistik (sama dengan tab Rekapitulasi di Panel Panitia; Kepala Sekolah & Guru) ----
   function findField(ids, labelRe, types) {
     return schema.find(f => ids.includes(f.id) && types.includes(f.type)) ||
            schema.find(f => labelRe.test(f.label || '') && types.includes(f.type));
@@ -4269,6 +4269,11 @@ function viewStaf(kind) {
     if (uniformFld) {
       cards.push({t:'Sudah Terima Seragam', v:uniYes, c:'teal', n:`dari ${activeSubs.length} pendaftar aktif`});
       cards.push({t:'Belum Terima Seragam', v:uniNo, c:'orange', n:`dari ${activeSubs.length} pendaftar aktif`});
+    }
+    // Guru: rekap data yang ia input sendiri (di luar yang cabut berkas/keluar)
+    if (isGuru) {
+      const mySubs = activeSubs.filter(mine), myV = mySubs.filter(s => s.verified).length;
+      cards.unshift({t:'Input Saya', v:mySubs.length, c:'teal', n:`${myV} terverifikasi, ${mySubs.length - myV} pending`});
     }
     box.innerHTML = cards.map(x => `
       <div class="glass-card rounded-2xl p-5 border-l-4 border-l-${x.c}-500 flex justify-between items-center">
