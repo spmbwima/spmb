@@ -4542,7 +4542,7 @@ function renderApp() {
   if (STUDENT_ONLY) currentRole = 'siswa'; // kunci: tidak bisa pindah ke panitia/admin
   else if (PORTAL_LOCK) currentRole = PORTAL_LOCK; // link portal: terkunci ke satu portal
   updateHeader();
-  if (SSO_ERROR) return viewSsoInfo('Tidak bisa masuk otomatis', SSO_ERROR);
+  if (SSO_ERROR) return viewSsoInfo('Tidak bisa masuk otomatis', SSO_ERROR + ' Kembali ke PDP lalu buka SPMB lagi. Bila sinyal lemah, tunggu sampai sinyal membaik.');
   // Panel panitia/admin memakai lebar layar penuh (tabel tidak perlu digeser); form siswa tetap rapi di tengah
   { const wide = currentRole === 'panitia' || currentRole === 'admin' || currentRole === 'guru' || currentRole === 'ks';
     [document.getElementById('app'), document.getElementById('hdrInner')].forEach(n => { if (!n) return; n.classList.toggle('max-w-7xl', !wide); n.classList.toggle('max-w-none', wide); });
