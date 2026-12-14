@@ -1,16 +1,18 @@
 -- =========================================================
 -- NOMOR PENDAFTARAN PER JURUSAN
--- Format baru : SPMB-<KODE JURUSAN>-<TAHUN>-<URUT 3 digit>
---               contoh: SPMB-ANM-2027-001, SPMB-TO-2027-001
+-- Format : SPMB-<KODE JURUSAN>-<TAHUN AJARAN>-<URUT 3 digit>
+--          contoh: SPMB-ANM-2027/2028-001, SPMB-TO-2027/2028-001
 -- Urutan dihitung TERPISAH untuk tiap jurusan dan tiap tahun.
--- TAHUN diambil dari 4 angka pertama kolom Tahun Ajaran pendaftar
--- (mis. "2027/2028" -> 2027).
+--
+-- TAHUN AJARAN = isian "Tahun Ajaran" aktif di menu Pengaturan aplikasi
+--         (tabel spmb_settings, kolom year), ditulis utuh: 2027/2028.
+-- Saat tahun ajaran aktif diganti, urutan tiap jurusan mulai lagi dari 001.
 --
 -- Jalankan SEKALI di Supabase > SQL Editor (project SPMB).
 -- Aman dijalankan ulang. Tidak perlu mengubah index.html.
 --
 -- Isi:
---   1. Tabel kode jurusan (bisa Anda ubah/tambah)
+--   1. Tabel kode jurusan + tahun ajaran aktif (2027/2028)
 --   2. Penghitung per jurusan + trigger pembuat nomor otomatis
 --   3. Fungsi reset nomor (menggantikan spmb_reset_regno lama)
 --   4. Penomoran ULANG pendaftar yang sudah ada (nomor lama disimpan
@@ -18,9 +20,6 @@
 -- =========================================================
 
 -- ---------- 0. Ubah reg_no dari kolom "generated" menjadi kolom biasa ----------
--- reg_no sebelumnya dibuat otomatis oleh database sehingga tidak bisa diubah.
--- Nomor lama disalin dulu ke reg_no_lama, lalu kolom diganti kolom teks biasa.
--- Langkah ini dilewati sendiri bila reg_no sudah kolom biasa.
 alter table public.spmb_submissions add column if not exists reg_no_lama text;
 
 do $$
@@ -38,10 +37,6 @@ create unique index if not exists spmb_submissions_reg_no_uniq
   on public.spmb_submissions (reg_no) where reg_no is not null;
 
 -- ---------- 1. Kode jurusan ----------
--- Dicocokkan dengan "mengandung kata" (tidak peka huruf besar/kecil).
--- Jurusan yang tidak ada di tabel ini otomatis memakai huruf depan tiap kata
--- (mis. "Teknik Kendaraan Ringan" -> TKR). Satu kata tunggal yang tidak
--- terdaftar memakai 3 huruf pertama.
 create table if not exists public.spmb_jurusan_kode (
   kata_kunci text primary key,
   kode       text not null
@@ -56,6 +51,11 @@ on conflict (kata_kunci) do update set kode = excluded.kode;
 
 -- Tambah jurusan lain bila perlu, contoh:
 -- insert into public.spmb_jurusan_kode values ('akuntansi','AK') on conflict (kata_kunci) do update set kode = excluded.kode;
+
+-- ---------- 1b. Tahun ajaran aktif ----------
+-- Tahun ajaran aktif = isian Tahun Ajaran di menu Pengaturan aplikasi.
+-- Diset ke 2027/2028 di sini (sama dengan mengisinya lewat menu Pengaturan).
+update public.spmb_settings set year = '2027/2028' where id = 1;
 
 -- ---------- 2. Penghitung + trigger ----------
 create table if not exists public.spmb_regno_counter (
@@ -100,11 +100,31 @@ begin
   return left(coalesce(nullif(s, ''), 'UMUM'), 4);
 end $$;
 
--- Tahun dari isian Tahun Ajaran (4 angka pertama; bila tidak ada, tahun sekarang)
+-- Tahun ajaran dari sebuah isian, bentuk baku "2027/2028".
+-- Bila hanya ada satu tahun ("2027") dilengkapi jadi 2027/2028;
+-- bila tidak ada angka sama sekali memakai tahun sekarang.
 create or replace function public.spmb_tahun_dari(y text)
 returns text
 language sql immutable
-as $$ select coalesce(substring(y from '\d{4}'), to_char(now(), 'YYYY')) $$;
+as $$
+  select case
+    when y ~ '\d{4}\s*/\s*\d{4}'
+      then regexp_replace(substring(y from '\d{4}\s*/\s*\d{4}'), '\s', '', 'g')
+    when y ~ '\d{4}'
+      then substring(y from '\d{4}') || '/' || (substring(y from '\d{4}')::int + 1)::text
+    else to_char(now(), 'YYYY') || '/' || (to_char(now(), 'YYYY')::int + 1)::text
+  end
+$$;
+
+-- TAHUN AJARAN AKTIF di Pengaturan, bentuk baku (null bila belum diisi)
+create or replace function public.spmb_tahun_aktif()
+returns text
+language sql stable security definer
+set search_path = public
+as $$
+  select spmb_tahun_dari(year::text) from spmb_settings
+   where id = 1 and year::text ~ '\d{4}'
+$$;
 
 -- Pembuat nomor otomatis (nama berawalan "zz" supaya berjalan TERAKHIR
 -- dan menimpa nomor lama apa pun yang dibuat trigger/default sebelumnya)
@@ -116,7 +136,8 @@ as $$
 declare k text; t text; n integer;
 begin
   k := spmb_kode_jurusan(spmb_jurusan_dari(NEW.data));
-  t := spmb_tahun_dari(NEW.year::text);
+  -- tahun = tahun ajaran aktif; cadangan: tahun ajaran milik pendaftar
+  t := coalesce(spmb_tahun_aktif(), spmb_tahun_dari(NEW.year::text));
   insert into spmb_regno_counter (kode, terakhir) values (k || '-' || t, 1)
   on conflict (kode) do update set terakhir = spmb_regno_counter.terakhir + 1
   returning terakhir into n;
@@ -151,7 +172,7 @@ begin
   select split_part(reg_no, '-', 2) || '-' || split_part(reg_no, '-', 3),
          max(substring(reg_no from '(\d+)$')::int)
     from spmb_submissions
-   where reg_no ~ '^SPMB-[^-]+-\d{4}-\d+$'
+   where reg_no ~ '^SPMB-[^-]+-\d{4}/\d{4}-\d+$'
    group by 1;
   return jsonb_build_object('nomor_berikutnya', 'lanjut per jurusan', 'dihapus', 0);
 end $$;
@@ -159,12 +180,13 @@ revoke all on function public.spmb_reset_regno(text, boolean) from public, anon,
 grant execute on function public.spmb_reset_regno(text, boolean) to anon, authenticated;
 
 -- ---------- 4. Penomoran ULANG pendaftar yang sudah ada ----------
--- Urut berdasarkan waktu daftar, per jurusan. Yang sudah dicabut/keluar
--- tetap ikut dinomori supaya tidak ada nomor ganda.
+-- Urut berdasarkan waktu daftar, per jurusan. Tahun memakai tahun ajaran
+-- aktif (2027/2028); bila belum diisi memakai Tahun Ajaran pendaftar sendiri.
+-- Yang sudah dicabut/keluar tetap ikut dinomori supaya tidak ada nomor ganda.
 with dasar as (
   select id, created_at,
          spmb_kode_jurusan(spmb_jurusan_dari(data)) as k,
-         spmb_tahun_dari(year::text) as t
+         coalesce(spmb_tahun_aktif(), spmb_tahun_dari(year::text)) as t
     from spmb_submissions
 ), urut as (
   select id, k, t,
@@ -182,7 +204,7 @@ delete from spmb_regno_counter;
 insert into spmb_regno_counter (kode, terakhir)
 select split_part(reg_no, '-', 2) || '-' || split_part(reg_no, '-', 3), count(*)
   from spmb_submissions
- where reg_no ~ '^SPMB-[^-]+-\d{4}-\d+$'
+ where reg_no ~ '^SPMB-[^-]+-\d{4}/\d{4}-\d+$'
  group by 1;
 
 -- ---------- Cek hasil ----------
