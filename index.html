@@ -4287,8 +4287,8 @@ function viewStaf(kind) {
     }
     // Guru: rekap data yang ia input sendiri (di luar yang cabut berkas/keluar)
     if (isGuru) {
-      const mySubs = activeSubs.filter(mine), myV = mySubs.filter(s => s.verified).length;
-      cards.unshift({t:'Input Saya', v:mySubs.length, c:'teal', n:`${myV} terverifikasi, ${mySubs.length - myV} pending`});
+      const mySubs = activeSubs.filter(mine);
+      cards.unshift({t:'Input Saya', v:mySubs.length, c:'teal', n:'langsung masuk, tanpa verifikasi'});
     }
     box.innerHTML = cards.map(x => `
       <div class="glass-card rounded-2xl p-5 border-l-4 border-l-${x.c}-500 flex justify-between items-center">
