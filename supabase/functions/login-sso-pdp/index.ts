@@ -6,11 +6,12 @@
 //                    edit/hapus miliknya sendiri). Bila ia wali kelas (tahun ajaran aktif),
 //                    tiket membawa daftar kelas -> tab Target Siswa Kelas muncul.
 //   - as = "ks"    : akun Kepala Sekolah   -> Portal Kepala Sekolah (hanya lihat pendaftar)
-//   - as = "panitia": guru yang ditugasi "Panitia SPMB" di PDP (tabel panitia_spmb, tahun ajaran
-//                    aktif). Tiket ini HANYA dipakai untuk membaca angka ringkasan pendaftar
-//                    (spmb_sso_count) di dashboard guru; bukan pengganti login Panitia manual.
+//   - as = "panitia": guru ATAU staf yang ditugasi "Panitia SPMB" di PDP (tabel panitia_spmb, tahun
+//                    ajaran aktif) -> Portal Panitia (masuk otomatis tanpa kata sandi panitia).
+//                    Tiket yang sama dipakai dashboard PDP untuk angka ringkasan (spmb_sso_count).
+//                    Syarat: setup_panitia_sso.sql sudah dijalankan.
 //   - as = "wali"  : (lama) guru wali kelas -> Portal Wali Kelas, tetap didukung
-// Admin & Panitia TIDAK lewat sini (login manual dengan kata sandi).
+// Admin TIDAK lewat sini (login manual dengan kata sandi).
 //
 // Alur: PDP mengirim token sesinya -> function memeriksanya ke project RAPOR
 // (yang sama dengan PDP) -> bila sah, menerbitkan TIKET bertanda tangan HMAC
@@ -111,7 +112,7 @@ Deno.serve(async (req: Request) => {
     } else if (sebagai === "panitia") {
       const { data: pr, error: pe } = await rapor.from("profiles").select("nama,role").eq("id", user.id).maybeSingle();
       if (pe) return json({ error: "Rapor: " + pe.message }, 400);
-      if (!pr || pr.role !== "guru") return json({ error: "Penugasan Panitia SPMB hanya untuk akun guru." }, 403);
+      if (!pr || (pr.role !== "guru" && pr.role !== "staf")) return json({ error: "Penugasan Panitia SPMB hanya untuk akun guru atau staf." }, 403);
       const { data: pn, error: pne } = await rapor.from("panitia_spmb").select("id").eq("guru_id", user.id).eq("tahun_ajaran_id", ta.id).limit(1);
       if (pne) return json({ error: "Rapor: " + pne.message }, 400);
       if (!pn?.length) return json({ error: "Anda belum ditugaskan sebagai Panitia SPMB pada tahun ajaran aktif." }, 403);
