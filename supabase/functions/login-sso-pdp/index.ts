@@ -6,6 +6,9 @@
 //                    edit/hapus miliknya sendiri). Bila ia wali kelas (tahun ajaran aktif),
 //                    tiket membawa daftar kelas -> tab Target Siswa Kelas muncul.
 //   - as = "ks"    : akun Kepala Sekolah   -> Portal Kepala Sekolah (hanya lihat pendaftar)
+//   - as = "panitia": guru yang ditugasi "Panitia SPMB" di PDP (tabel panitia_spmb, tahun ajaran
+//                    aktif). Tiket ini HANYA dipakai untuk membaca angka ringkasan pendaftar
+//                    (spmb_sso_count) di dashboard guru; bukan pengganti login Panitia manual.
 //   - as = "wali"  : (lama) guru wali kelas -> Portal Wali Kelas, tetap didukung
 // Admin & Panitia TIDAK lewat sini (login manual dengan kata sandi).
 //
@@ -19,7 +22,7 @@
 // Wajib: matikan "Verify JWT" untuk function ini (SPMB memakai publishable key).
 // Prasyarat: setup_sso_pdp.sql sudah dijalankan (tabel spmb_sso_secret).
 //
-// Request (POST): { token: "<access token sesi PDP>", as: "siswa" | "guru" | "ks" | "wali" }
+// Request (POST): { token: "<access token sesi PDP>", as: "siswa" | "guru" | "ks" | "wali" | "panitia" }
 // Respons: { token: "sso....", role, me: { id, nama, kelas } }
 //   siswa: me.kelas = nama kelas (teks);  guru/wali: me.kelas = [daftar nama kelas wali, bisa kosong];
 //   ks: me.kelas = []
@@ -68,7 +71,7 @@ Deno.serve(async (req: Request) => {
   const token = String(body.token ?? "");
   const sebagai = String(body.as ?? "");
   if (!token) return json({ error: "Sesi PDP tidak ditemukan. Masuk lagi ke PDP, lalu buka SPMB." }, 401);
-  if (!["siswa", "guru", "ks", "wali"].includes(sebagai)) return json({ error: "Peran tidak dikenal." }, 400);
+  if (!["siswa", "guru", "ks", "wali", "panitia"].includes(sebagai)) return json({ error: "Peran tidak dikenal." }, 400);
 
   try {
     const rapor = createClient(RAPOR_URL, RAPOR_SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -105,6 +108,15 @@ Deno.serve(async (req: Request) => {
       if (!pr || pr.role !== "kepsek") return json({ error: "Portal Kepala Sekolah hanya untuk akun Kepala Sekolah." }, 403);
       me = { id: `rapor_k_${user.id}`, nama: norm(pr.nama), kelas: [] };
       payload = { r: "ks", id: me.id, n: me.nama };
+    } else if (sebagai === "panitia") {
+      const { data: pr, error: pe } = await rapor.from("profiles").select("nama,role").eq("id", user.id).maybeSingle();
+      if (pe) return json({ error: "Rapor: " + pe.message }, 400);
+      if (!pr || pr.role !== "guru") return json({ error: "Penugasan Panitia SPMB hanya untuk akun guru." }, 403);
+      const { data: pn, error: pne } = await rapor.from("panitia_spmb").select("id").eq("guru_id", user.id).eq("tahun_ajaran_id", ta.id).limit(1);
+      if (pne) return json({ error: "Rapor: " + pne.message }, 400);
+      if (!pn?.length) return json({ error: "Anda belum ditugaskan sebagai Panitia SPMB pada tahun ajaran aktif." }, 403);
+      me = { id: `rapor_p_${user.id}`, nama: norm(pr.nama), kelas: [] };
+      payload = { r: "panitia", id: me.id, n: me.nama };
     } else {
       // "guru" (semua guru) dan "wali" (lama: hanya guru yang punya penugasan wali kelas)
       const { data: pr, error: pe } = await rapor.from("profiles").select("nama,role").eq("id", user.id).maybeSingle();
