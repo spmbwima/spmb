@@ -15,6 +15,15 @@
 --       (Ahmad Fauzi ~ Fauzi Ahmad Rizky).
 -- Satu kata yang sama saja TIDAK cukup: Candra Saputra tidak mirip Tri Bagus Saputra.
 -- Daftar kata umum ada di spmb_kata_umum() di bawah; boleh ditambah/dikurangi.
+--
+-- PENANDA "SUDAH MENDAFTAR": tiap target dicocokkan dengan pendaftar (spmb_submissions)
+-- tahun ajaran yang sama. Syarat dasar: asal sekolah sama DAN nama mirip (aturan di atas).
+--   kuat    = nama sama persis (susunan kata sama), ATAU nama mirip dengan minimal 2 kata
+--             DAN nama desa target tertulis pada alamat pendaftar.
+--   mungkin = nama mirip + sekolah sama, tetapi desa tidak cocok / alamat tidak memuat desa.
+-- Pendaftar yang sudah cabut berkas tetap ditampilkan dengan status "cabut".
+-- Dibaca dari kolom formulir: nama, asal_sekolah, dan desa (bila ada) atau alamat.
+-- Bila id kolom di Form Builder diganti, sesuaikan di CTE "d" pada spmb_target_plus.
 -- =========================================================
 
 -- ---------- 1. Minimal jumlah target ----------
@@ -48,6 +57,12 @@ $$;
 create or replace function public.spmb_kunci_desa(s text)
 returns text language sql immutable as $$
   select regexp_replace(regexp_replace(lower(coalesce(s,'')), '^\s*(desa|ds\.?|kelurahan|kel\.?)\s+', ''), '[^a-z0-9]', '', 'g');
+$$;
+
+-- Teks bebas (mis. alamat) dijadikan huruf kecil tanpa spasi/tanda baca
+create or replace function public.spmb_kunci_teks(s text)
+returns text language sql immutable as $$
+  select regexp_replace(lower(coalesce(s,'')), '[^a-z0-9]', '', 'g');
 $$;
 
 -- Kata-kata pada nama (inisial satu huruf diabaikan; tanda petik dihapus: Nur'aini = Nuraini)
@@ -93,6 +108,32 @@ as $$
             and b.ks = a.ks and b.kd = a.kd and spmb_nama_mirip(a.kn, b.kn)
     where a.ks <> '' and a.kd <> ''
   ),
+  d as (   -- pendaftar (data formulir): nama, asal_sekolah, desa/alamat
+    select s.created_at, s.data->>'nama' as nama, s.year::text as y,
+           spmb_kata_nama(s.data->>'nama') as kn,
+           spmb_kunci_sekolah(s.data->>'asal_sekolah') as ks,
+           spmb_kunci_teks(coalesce(s.data->>'desa','') || ' ' || coalesce(s.data->>'alamat','')) as ka,
+           case when coalesce(s.withdrawn, false) then 'cabut'
+                when coalesce(s.verified, false) then 'terverifikasi' else 'pending' end as status
+    from spmb_submissions s
+    where coalesce(s.data->>'nama','') <> ''
+  ),
+  sd as (  -- target yang kemungkinan sudah mendaftar
+    select x.id, jsonb_agg(jsonb_build_object(
+             'nama', x.dnama, 'tingkat', x.tingkat, 'tanggal', x.tgl, 'status', x.status)
+             order by (x.tingkat = 'kuat') desc, x.tgl) as daftar
+    from (
+      select k.id, d.nama as dnama, d.created_at as tgl, d.status,
+             case when (k.kn <@ d.kn and d.kn <@ k.kn)
+                    or (least(cardinality(k.kn), cardinality(d.kn)) >= 2
+                        and length(k.kd) >= 4 and position(k.kd in d.ka) > 0)
+                  then 'kuat' else 'mungkin' end as tingkat
+      from k
+      join d on d.y is not distinct from k.year and d.ks = k.ks and spmb_nama_mirip(k.kn, d.kn)
+      where k.id = any(p_ids) and k.ks <> ''
+    ) x
+    group by x.id
+  ),
   g(src, id) as (   -- kelompok tiap baris, termasuk yang tersambung berantai
     select x, x from unnest(p_ids) x
     union
@@ -117,11 +158,13 @@ as $$
     group by a.dari
   )
   select coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object(
-           'mirip', coalesce(m.mirip, '[]'::jsonb), 'input_ke', u.no, 'input_total', u.total)
+           'mirip', coalesce(m.mirip, '[]'::jsonb), 'input_ke', u.no, 'input_total', u.total,
+           'sudah_daftar', coalesce(sd.daftar, '[]'::jsonb))
            order by t.created_at desc), '[]'::jsonb)
   from spmb_target t
   join u on u.src = t.id and u.id = t.id
   left join m on m.id = t.id
+  left join sd on sd.id = t.id
   where t.id = any(p_ids);
 $$;
 revoke all on function public.spmb_target_plus(uuid[]) from public, anon, authenticated;
@@ -173,7 +216,7 @@ set search_path = public, extensions
 as $$
 declare c jsonb;
 begin
-  c := spmb_sso_claims(p_pass, 'wali');
+  c := coalesce(spmb_sso_claims(p_pass, 'guru'), spmb_sso_claims(p_pass, 'wali'));
   if c is null then
     perform pg_sleep(0.5);
     raise exception 'Tidak berwenang (tiket tidak valid)' using errcode = '42501';

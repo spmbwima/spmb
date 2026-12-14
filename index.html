@@ -3422,7 +3422,19 @@ function miripKalimat(r, m, sendiri) {
     : `dibawa oleh <b>${esc(m.siswa_nama)}</b>${m.siswa_kelas ? ' (' + esc(m.siswa_kelas) + ')' : ''}`;
   return `<b>${esc(m.nama)}</b> yang ${oleh}${m.input_ke ? ` — <b>input ke-${m.input_ke}</b>, ${esc(waktuInput(m.created_at))}` : ''} <span class="opacity-75">• ${esc(m.sekolah)}, Desa ${esc(m.desa || '-')}${m.dusun ? ', Dusun ' + esc(m.dusun) : ''} RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</span>`;
 }
-function miripHtml(r, sendiri) {
+// Penanda "sudah mendaftar": target dicocokkan dengan pendaftar (dihitung di database, kolom sudah_daftar)
+const adaDaftar = r => Array.isArray(r.sudah_daftar) && r.sudah_daftar.length > 0;
+const STATUS_DAFTAR = { terverifikasi: 'terverifikasi', pending: 'menunggu verifikasi', cabut: 'sudah cabut berkas' };
+function daftarKalimat(d) {
+  return `${d.tingkat === 'kuat' ? 'Kemungkinan besar sudah mendaftar' : 'Mungkin sudah mendaftar (nama mirip, desa belum cocok)'} sebagai <b>${esc(d.nama)}</b> • ${esc(STATUS_DAFTAR[d.status] || d.status)}${d.tanggal ? ' • daftar ' + esc(waktuInput(d.tanggal)) : ''}`;
+}
+function daftarHtml(r) {
+  if (!adaDaftar(r)) return '';
+  return `<div class="mt-1.5 p-2 rounded-lg bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 text-xs break-words">${r.sudah_daftar.map(d => `<p>✓ ${daftarKalimat(d)}</p>`).join('')}</div>`;
+}
+const daftarTeks = r => (r.sudah_daftar || []).map(d => `${d.tingkat === 'kuat' ? 'Kemungkinan besar' : 'Mungkin'}: ${d.nama} (${STATUS_DAFTAR[d.status] || d.status})`).join('; ');
+function miripHtml(r, sendiri) { return miripBox(r, sendiri) + daftarHtml(r); }
+function miripBox(r, sendiri) {
   if (!adaMirip(r)) return '';
   return `<div class="mt-1.5 p-2 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs break-words">${r.input_ke ? `<p class="font-bold">Data ini input ke-${r.input_ke} dari ${r.input_total}${r.input_ke === 1 ? ' (paling dulu)' : ''} • ${esc(waktuInput(r.created_at))}</p>` : ''}${r.mirip.map(m => `<p>⚠ Berpotensi sama dengan ${miripKalimat(r, m, sendiri)}</p>`).join('')}</div>`;
 }
@@ -3602,6 +3614,8 @@ function viewMurid() {
         muat(); // penanda "berpotensi sama" ikut diperbarui
         if (adaMirip(r)) {
           confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b>${r.input_ke ? ` (input ke-${r.input_ke} dari ${r.input_total})` : ''} berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
+        } else if (adaDaftar(r)) {
+          confirmAction({ title: 'Tersimpan, calon siswa sudah mendaftar?', message: `<b>${esc(r.nama)}</b><br>${r.sudah_daftar.map(d => '• ' + daftarKalimat(d)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
         }
       } catch (err) {
         if (isDenied(err)) { tutup(); return sessionExpired(); }
@@ -3626,6 +3640,8 @@ function viewMurid() {
       if (adaMirip(r)) {
         muat();
         confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b>${r.input_ke ? ` (input ke-${r.input_ke} dari ${r.input_total})` : ''} berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
+      } else if (adaDaftar(r)) {
+        confirmAction({ title: 'Tersimpan, calon siswa sudah mendaftar?', message: `<b>${esc(r.nama)}</b><br>${r.sudah_daftar.map(d => '• ' + daftarKalimat(d)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
       }
     } catch (err) {
       if (isDenied(err)) return sessionExpired();
@@ -3648,7 +3664,7 @@ function viewMurid() {
 
 // ===== Panitia / Admin: daftar Target Siswa =====
 function renderTargetAdmin(container) {
-  let rows = [], query = '', loaded = false, miripSaja = false, kelompok = false, grup = new Map();
+  let rows = [], query = '', loaded = false, miripSaja = false, daftarSaja = false, kelompok = false, grup = new Map();
   const isAdmin = currentRole === 'admin';
   const FILTER = FILTER_TARGET, pilih = {};
   const cocok = (r, ids) => cocokFilter(pilih, r, ids);
@@ -3676,7 +3692,10 @@ function renderTargetAdmin(container) {
           <select data-f="${f.id}" class="mt-1 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm font-normal normal-case text-slate-900 dark:text-white disabled:opacity-50"></select></label>`).join('')}
         <button id="tgReset" type="button" class="self-end px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs">Reset Filter</button>
       </div>
-      <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgMirip" type="checkbox"> Hanya yang berpotensi sama</label>
+      <div class="flex flex-wrap gap-x-5 gap-y-1">
+        <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgMirip" type="checkbox"> Hanya yang berpotensi sama</label>
+        <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgDaftar" type="checkbox"> Hanya yang sudah mendaftar</label>
+      </div>
       <div class="flex gap-2 text-xs font-bold">
         <button type="button" data-mode="daftar" class="px-3 py-2 rounded-xl">Daftar</button>
         <button type="button" data-mode="kelompok" class="px-3 py-2 rounded-xl">Kelompok Berpotensi Sama</button>
@@ -3687,7 +3706,7 @@ function renderTargetAdmin(container) {
     </div>
   `);
   const hay = r => [r.nama, r.sekolah, r.desa, r.dusun, r.kecamatan, r.siswa_nama, r.siswa_kelas].join(' ').toLowerCase();
-  const visible = () => { const q = query.trim().toLowerCase(); return rows.filter(r => cocok(r, FILTER.map(f => f.id)) && (!miripSaja || adaMirip(r)) && (!q || hay(r).includes(q))); };
+  const visible = () => { const q = query.trim().toLowerCase(); return rows.filter(r => cocok(r, FILTER.map(f => f.id)) && (!miripSaja || adaMirip(r)) && (!daftarSaja || adaDaftar(r)) && (!q || hay(r).includes(q))); };
   function ringkasMin() {
     const min = targetMin(); if (!min) return '';
     const k = (n, c) => String(n || '').trim().toLowerCase() + '|' + String(c || '').trim().toLowerCase();
@@ -3745,7 +3764,7 @@ function renderTargetAdmin(container) {
     isiFilter();
     susunKelompok();
     const v = visible();
-    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '');
+    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '') + (v.some(adaDaftar) ? ` • ${v.filter(adaDaftar).length} kemungkinan sudah mendaftar` : '');
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
     if (kelompok) { body.innerHTML = kartuKelompok(v); pasangHapus(body); return; }
     body.innerHTML = `<table class="grid-table text-sm min-w-full">
@@ -3776,10 +3795,11 @@ function renderTargetAdmin(container) {
   });
   wrap.querySelector('#tgReset').onclick = () => {
     FILTER.forEach(f => delete pilih[f.id]);
-    query = ''; miripSaja = false; wrap.querySelector('#tgQ').value = ''; wrap.querySelector('#tgMirip').checked = false;
+    query = ''; miripSaja = false; daftarSaja = false; wrap.querySelector('#tgQ').value = ''; wrap.querySelector('#tgMirip').checked = false; wrap.querySelector('#tgDaftar').checked = false;
     draw();
   };
   wrap.querySelector('#tgMirip').onchange = e => { miripSaja = e.target.checked; draw(); };
+  wrap.querySelector('#tgDaftar').onchange = e => { daftarSaja = e.target.checked; draw(); };
   const minF = wrap.querySelector('#tgMinF');
   if (minF) minF.onsubmit = async e => {
     e.preventDefault();
@@ -3797,8 +3817,8 @@ function renderTargetAdmin(container) {
       v = [...t].sort((a, b) => a.no - b.no).flatMap(g => g.isi);
     }
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke']]
-      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '']));
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke', 'Kemungkinan Sudah Mendaftar']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '', daftarTeks(r)]));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
   };
   container.replaceChildren(wrap);
@@ -4033,9 +4053,9 @@ function viewWali(opts) {
   wrap.querySelector('#wXlsx').onclick = () => {
     const v = filtered(students()).filter(s => s.targets.length);
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan', 'Input Ke']];
+    const aoa = [['No', 'Kelas', 'Diinput Oleh', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Tanggal Input', 'Berpotensi Sama Dengan', 'Input Ke', 'Kemungkinan Sudah Mendaftar']];
     let n = 0;
-    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t), adaMirip(t) ? t.input_ke || '' : ''])));
+    v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t), adaMirip(t) ? t.input_ke || '' : '', daftarTeks(t)])));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_Kelas_${kelasList.join('_').replace(/[\\\/:*?"<>|\s]/g, '-')}.xlsx`);
   };
   if (embedded && opts.mount) opts.mount(wrap); else document.getElementById('app').replaceChildren(wrap);
