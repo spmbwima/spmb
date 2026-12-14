@@ -7,8 +7,14 @@
 -- jalankan lagi berkas ini (fungsinya akan tertimpa versi lama).
 --
 -- Berpotensi sama = tahun ajaran sama DAN sekolah sama DAN desa sama DAN
--- minimal satu kata pada nama sama. RT/RW tidak ikut diperiksa.
--- Hanya penanda: data tetap tersimpan.
+-- nama mirip. RT/RW tidak ikut diperiksa. Hanya penanda: data tetap tersimpan.
+-- Nama dianggap mirip bila:
+--   (a) semua kata pada nama yang lebih pendek ada di nama yang lebih panjang
+--       (Rizki ~ Rizki Amar, Nur Aisyah ~ Siti Nur Aisyah), ATAU
+--   (b) minimal 2 kata sama DAN sedikitnya satu di antaranya bukan kata umum
+--       (Ahmad Fauzi ~ Fauzi Ahmad Rizky).
+-- Satu kata yang sama saja TIDAK cukup: Candra Saputra tidak mirip Tri Bagus Saputra.
+-- Daftar kata umum ada di spmb_kata_umum() di bawah; boleh ditambah/dikurangi.
 -- =========================================================
 
 -- ---------- 1. Minimal jumlah target ----------
@@ -52,6 +58,24 @@ returns text[] language sql immutable as $$
   where length(k) > 1;
 $$;
 
+-- Kata yang sangat umum dipakai sebagai nama (tidak cukup sebagai bukti kesamaan).
+create or replace function public.spmb_kata_umum()
+returns text[] language sql immutable as $$
+  select array['muhammad','muh','moh','mohamad','mohammad','ahmad','nur','putra','putri',
+               'saputra','saputri','wati','ningsih','dwi','tri','eka','siti'];
+$$;
+
+-- Aturan kemiripan dua nama (masukan: hasil spmb_kata_nama)
+create or replace function public.spmb_nama_mirip(a text[], b text[])
+returns boolean language sql immutable as $$
+  select coalesce(
+    cardinality(a) > 0 and cardinality(b) > 0 and (
+      a <@ b or b <@ a
+      or coalesce((select count(*) >= 2 and bool_or(not (x = any(public.spmb_kata_umum())))
+                   from (select unnest(a) as x intersect select unnest(b)) s), false)
+    ), false);
+$$;
+
 -- ---------- 3. Baris target + daftar yang mirip (internal) ----------
 create or replace function public.spmb_target_plus(p_ids uuid[])
 returns jsonb
@@ -66,7 +90,7 @@ as $$
     select a.id as dari, b.id as ke
     from k a
     join k b on b.id <> a.id and b.year is not distinct from a.year
-            and b.ks = a.ks and b.kd = a.kd and b.kn && a.kn
+            and b.ks = a.ks and b.kd = a.kd and spmb_nama_mirip(a.kn, b.kn)
     where a.ks <> '' and a.kd <> ''
   ),
   g(src, id) as (   -- kelompok tiap baris, termasuk yang tersambung berantai
