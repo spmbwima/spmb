@@ -311,10 +311,10 @@ const PORTAL_ROLE_MAP = { siswa: 'murid', panitia: 'panitia', admin: 'admin' };
 const PORTAL_PARAM = PORTAL_ROLE_MAP[new URLSearchParams(location.search).get('portal')] || null;
 
 // ==== Masuk OTOMATIS dari PDP (Siswa & Wali Kelas) ====
-// PDP membuka halaman ini dengan #sso=<token sesi PDP>&as=siswa|guru|ks|wali&from=<alamat PDP>.
+// PDP membuka halaman ini dengan #sso=<token sesi PDP>&as=siswa|guru|ks|wali|panitia&from=<alamat PDP>.
 // Bagian # langsung dihapus dari alamat. Token ditukar ke tiket SPMB lewat Edge Function
-// login-sso-pdp (lihat ssoExchange). Admin & Panitia tidak lewat jalur ini (login manual).
-const SSO_ROLE_MAP = { siswa: 'murid', wali: 'wali', guru: 'guru', ks: 'ks' };
+// login-sso-pdp (lihat ssoExchange). Panitia hanya untuk guru/staf yang ditugasi di PDP; Admin tetap login manual.
+const SSO_ROLE_MAP = { siswa: 'murid', wali: 'wali', guru: 'guru', ks: 'ks', panitia: 'panitia' };
 const SSO_HASH = (function () {
   const m = /^#(.+)$/.exec(location.hash || ''); if (!m) return null;
   const p = new URLSearchParams(m[1]);
@@ -328,7 +328,7 @@ if (SSO_HASH) {
 }
 if (PORTAL_PARAM && !SSO_HASH) { try { sessionStorage.removeItem('spmb_sso_lock'); } catch (e) { /* abaikan */ } } // link portal manual: lepas kunci SSO lama
 const SSO_LOCK = SSO_HASH ? SSO_ROLE_MAP[SSO_HASH.as]
-  : ((STUDENT_ONLY || PORTAL_PARAM) ? null : ((() => { try { const v = sessionStorage.getItem('spmb_sso_lock'); return (v === 'murid' || v === 'wali' || v === 'guru' || v === 'ks') ? v : null; } catch (e) { return null; } })()));
+  : ((STUDENT_ONLY || PORTAL_PARAM) ? null : ((() => { try { const v = sessionStorage.getItem('spmb_sso_lock'); return (v === 'murid' || v === 'wali' || v === 'guru' || v === 'ks' || v === 'panitia') ? v : null; } catch (e) { return null; } })()));
 const PORTAL_LOCK = STUDENT_ONLY ? null : (SSO_LOCK || PORTAL_PARAM || null);
 function buildPortalLink(p) { return location.href.split('#')[0].split('?')[0] + '?portal=' + p; }
 // Peran awal / tujuan setelah keluar: link umum -> formulir; link portal -> login portal itu; selain itu -> beranda 4 portal
@@ -1178,7 +1178,7 @@ function viewPanitia() {
             <svg class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
           </div>
           <button id="addBtn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm shadow-lg">+ Input Manual</button>
-          <button id="outBtn" class="px-4 py-2 rounded-xl bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-sm">Keluar</button>
+          <button id="outBtn" class="px-4 py-2 rounded-xl bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-sm">${SSO_LOCK && pdpFrom() ? 'Kembali ke PDP' : 'Keluar'}</button>
         </div>
       </div>
 
@@ -1478,7 +1478,7 @@ function viewPanitia() {
   wrap.querySelector('#waBtn').onclick = () => openWaModal();
   wrap.querySelector('#guruWa').onclick = () => openWaModal('guru');
 
-  wrap.querySelector('#outBtn').onclick = () => { logoutSession('panitia'); currentRole=homeRole(); renderApp(); };
+  wrap.querySelector('#outBtn').onclick = () => { if (SSO_LOCK) return ssoKeluar(); logoutSession('panitia'); currentRole=homeRole(); renderApp(); };
   // Tab Panel Panitia: Rekapitulasi (statistik) dan Data Pendaftar (daftar masuk) dipisah
   let ptab = 'rekap';
   function setPtab(t) {
@@ -3853,7 +3853,7 @@ async function ssoExchange() {
       throw new Error(msg);
     }
     if (!data || data.error || !data.token) throw new Error((data && data.error) || 'Gagal masuk otomatis');
-    const key = SSO_HASH.as;   // siswa | guru | ks | wali
+    const key = SSO_HASH.as;   // siswa | guru | ks | wali | panitia
     sessionStorage.setItem(`spmb_${key}_auth`, '1');
     sessionStorage.setItem(`spmb_${key}_pw`, data.token);   // tiket bertanda tangan (bukan kata sandi)
     sessionStorage.setItem(`spmb_${key}_me`, JSON.stringify(data.me));
@@ -3866,7 +3866,7 @@ async function ssoExchange() {
 // Keluar dari sesi PDP-SPMB: bersihkan sesi, lalu kembali ke PDP (atau muat ulang bila alamat PDP tidak diketahui)
 function ssoKeluar() {
   const from = pdpFrom();
-  ['siswa', 'wali', 'guru', 'ks'].forEach(logoutSession);
+  ['siswa', 'wali', 'guru', 'ks', 'panitia'].forEach(logoutSession);
   try { sessionStorage.removeItem('spmb_sso_lock'); sessionStorage.removeItem('spmb_pdp_from'); } catch (e) { /* abaikan */ }
   if (from) location.href = from; else location.replace(location.pathname);
 }
