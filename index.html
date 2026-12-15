@@ -1605,7 +1605,7 @@ function viewPanitia() {
     document.body.appendChild(ov);
   }
 
-  let pSortKey = 'created', pSortDir = -1;
+  let pSortKey = 'created', pSortDir = -1, pFilterState = {};
   function renderList() {
     // Kolom tambahan otomatis: field bertipe select (mis. Jurusan) & checkbox (mis. Terima Seragam)
     const extraFields = schema.filter(f => f.type === 'select' || f.type === 'checkbox');
@@ -1623,7 +1623,7 @@ function viewPanitia() {
             <input type="file" id="pImpFile" accept=".xlsx,.xls" class="hidden">
           </div>
         </div>
-        <p class="text-xs text-slate-500">Klik judul kolom untuk mengurutkan. Download Excel mengikuti filter Tahun Ajaran yang dipilih; file Excel berupa tabel yang bisa di-sort/filter. Input massal: unduh template, isi, lalu Import Excel.</p>
+        <p class="text-xs text-slate-500">Klik judul kolom untuk mengurutkan. Download Excel mengikuti filter Tahun Ajaran dan Filter Bertingkat yang dipilih; file Excel berupa tabel yang bisa di-sort/filter. Input massal: unduh template, isi, lalu Import Excel.</p>
         <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
           <table class="grid-table text-left text-sm">
             <thead class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold uppercase text-xs">
@@ -1646,9 +1646,11 @@ function viewPanitia() {
       if (k.startsWith('f:')) { const v = s.data ? s.data[k.slice(2)] : ''; return v === true || v === 'true' ? '1' : (v === false || v === undefined || v === null || v === 'false') ? '2' : String(v); }
       return s.createdAt ? new Date(s.createdAt).getTime() : 0;
     };
+    const flt = createSubFilter(subFilterLevels(schema), getFilteredSubs, () => drawRows(), pFilterState);
+    table.insertBefore(flt.node, table.children[1]);
     function visibleSubs() {
       const q = table.querySelector('#s').value.toLowerCase();
-      return getFilteredSubs()
+      return getFilteredSubs().filter(flt.test)
         .filter(x => String(x.regNo || '').toLowerCase().includes(q) || (x.data.nama || '').toLowerCase().includes(q))
         .sort((x, y) => {
           const a = sortVal(x, pSortKey), b = sortVal(y, pSortKey);
@@ -1658,7 +1660,8 @@ function viewPanitia() {
     function drawRows() {
       table.querySelectorAll('[data-arrow]').forEach(sp => { sp.textContent = sp.dataset.arrow === pSortKey ? (pSortDir === 1 ? '▲' : '▼') : ''; });
       const vis = visibleSubs();
-      if (!vis.length) { table.querySelector('#rows').innerHTML = `<tr><td colspan="${5 + extraFields.length}" class="p-6 text-center text-slate-500">Belum ada data untuk tahun ajaran / pencarian ini.</td></tr>`; return; }
+      flt.setCount(vis.length, getFilteredSubs().length);
+      if (!vis.length) { table.querySelector('#rows').innerHTML = `<tr><td colspan="${5 + extraFields.length}" class="p-6 text-center text-slate-500">Belum ada data untuk tahun ajaran / filter / pencarian ini.</td></tr>`; return; }
       table.querySelector('#rows').innerHTML = vis.map(s => `
         <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 ${s.withdrawn ? 'bg-rose-50 dark:bg-rose-500/10' : ''}">
           <td class="p-2 font-mono font-bold text-sky-700 dark:text-sky-300 whitespace-nowrap">${s.regNo}</td>
@@ -2395,10 +2398,80 @@ async function importSubmissionsFromFile(file) {
   }
 }
 
+// ===== Filter bertingkat (cascading) untuk tabel Data Pendaftar =====
+// Dipakai Panel Panitia, Panel Admin, Portal Guru & Portal Kepala Sekolah.
+// Urutan tingkat: [Tahun Ajaran] > Jurusan > Jenis Kelamin > Status > Sumber/Diinput Oleh.
+// Pilihan setiap tingkat hanya berisi nilai yang masih ada setelah tingkat di atasnya dipilih (lengkap dengan jumlahnya);
+// mengubah tingkat atas otomatis mengosongkan pilihan di bawahnya yang tidak berlaku lagi.
+const SUB_STATUS = s => s.withdrawn ? 'Cabut Berkas/Keluar' : (s.verified ? 'Terverifikasi' : 'Pending');
+const SUB_SUMBER = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
+function subFilterLevels(schema, opt) {
+  opt = opt || {};
+  const pick = re => (schema || []).find(f => f.type === 'select' && (re.test(f.id || '') || re.test(f.label || '')));
+  const kosong = v => (v === undefined || v === null || String(v).trim() === '') ? '(Belum diisi)' : String(v);
+  const L = [];
+  if (opt.withYear) L.push({ key: 'year', label: 'Tahun Ajaran', all: 'Semua Tahun Ajaran', get: s => kosong(s.year), desc: true });
+  const fj = pick(/jurusan/i);
+  if (fj) L.push({ key: 'jurusan', label: 'Jurusan', all: 'Semua Jurusan', get: s => kosong(s.data && s.data[fj.id]), order: fj.options || [] });
+  const fg = pick(/gender|jenis\s*kelamin/i);
+  if (fg) L.push({ key: 'gender', label: 'Jenis Kelamin', all: 'Semua', get: s => kosong(s.data && s.data[fg.id]), order: fg.options || [] });
+  L.push({ key: 'status', label: 'Status', all: 'Semua Status', get: SUB_STATUS, order: ['Terverifikasi', 'Pending', 'Cabut Berkas/Keluar'] });
+  L.push({ key: 'sumber', label: 'Sumber / Diinput Oleh', all: 'Semua Sumber', get: SUB_SUMBER });
+  return L;
+}
+// state: objek yang dipertahankan pemanggil agar pilihan tidak hilang saat tabel digambar ulang
+function createSubFilter(levels, getRows, onChange, state) {
+  const sel = state || {};
+  const inp = 'w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-sky-500';
+  const node = el(`
+    <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-xs font-bold uppercase text-slate-500">Filter Bertingkat <span class="normal-case font-medium text-slate-400">(pilih dari kiri ke kanan; pilihan berikutnya menyesuaikan)</span></p>
+        <button type="button" data-reset class="text-xs font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">Reset Filter</button>
+      </div>
+      <div data-grid class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-${Math.min(Math.max(levels.length, 2), 5)} gap-2"></div>
+      <p data-info class="text-xs text-slate-500"></p>
+    </div>`);
+  const grid = node.querySelector('[data-grid]'), info = node.querySelector('[data-info]');
+  let countTxt = '';
+  const active = () => levels.filter(l => sel[l.key]);
+  const test = s => levels.every(l => !sel[l.key] || l.get(s) === sel[l.key]);
+  function draw() {
+    const rows = getRows() || [];
+    grid.replaceChildren();
+    levels.forEach((l, i) => {
+      const pool = rows.filter(s => levels.slice(0, i).every(u => !sel[u.key] || u.get(s) === sel[u.key]));
+      const cnt = new Map();
+      pool.forEach(s => { const v = l.get(s); cnt.set(v, (cnt.get(v) || 0) + 1); });
+      if (sel[l.key] && !cnt.has(sel[l.key])) delete sel[l.key];   // pilihan lama sudah tidak berlaku
+      let vals = [...cnt.keys()];
+      if (l.order) vals.sort((a, b) => { const x = l.order.indexOf(a), y = l.order.indexOf(b); return (x < 0 ? 999 : x) - (y < 0 ? 999 : y) || String(a).localeCompare(String(b), 'id'); });
+      else vals.sort((a, b) => String(a).localeCompare(String(b), 'id', { numeric: true, sensitivity: 'base' }) * (l.desc ? -1 : 1));
+      const box = el(`<div><label class="text-[11px] font-bold text-slate-500 block mb-1">${i + 1}. ${esc(l.label)}</label>
+        <select class="${inp}"><option value="">${esc(l.all)} (${pool.length})</option>${vals.map(v => `<option value="${esc(v)}" ${sel[l.key] === v ? 'selected' : ''}>${esc(v)} (${cnt.get(v)})</option>`).join('')}</select></div>`);
+      box.querySelector('select').onchange = e => {
+        if (e.target.value) sel[l.key] = e.target.value; else delete sel[l.key];
+        levels.slice(i + 1).forEach(u => delete sel[u.key]);   // tingkat di bawahnya diulang dari awal
+        draw(); if (onChange) onChange();
+      };
+      grid.appendChild(box);
+    });
+    paintInfo();
+  }
+  function paintInfo() {
+    const a = active();
+    info.textContent = (a.length ? 'Filter aktif: ' + a.map(l => `${l.label} = ${sel[l.key]}`).join(' › ') + '. ' : '') + countTxt;
+  }
+  node.querySelector('[data-reset]').onclick = () => { Object.keys(sel).forEach(k => delete sel[k]); draw(); if (onChange) onChange(); };
+  draw();
+  return { node, test, refresh: draw, setCount: (n, total) => { countTxt = `Menampilkan ${n} dari ${total} pendaftar.`; paintInfo(); } };
+}
+
+let adminFilterState = {};
 function renderDataTable(container) {
   const subs = DB.getSubmissions(), schema = DB.getSchema();
   const activeCount = subs.filter(s => !s.withdrawn).length, withdrawnCount = subs.length - activeCount;
-  let sortKey = 'created', sortDir = -1, query = '';
+  let sortKey = 'created', sortDir = -1, query = '', curList = subs;
 
   const wrap = el(`
     <div class="space-y-4">
@@ -2426,7 +2499,9 @@ function renderDataTable(container) {
     </div>
   `);
 
-  const srcLabel = s => s.source === 'panitia' ? 'Panitia' : s.source === 'import' ? 'Impor Excel' : 'Pendaftar';
+  const srcLabel = SUB_SUMBER;
+  const flt = createSubFilter(subFilterLevels(schema, { withYear: true }), () => subs, () => drawTbl(), adminFilterState);
+  { const si = wrap.querySelector('#dtSearch'); if (si) si.insertAdjacentElement('afterend', flt.node); }
   const sortVal = (s, k) => {
     if (k === 'regNo') return String(s.regNo || '');
     if (k === 'nama') return String((s.data && s.data.nama) || '');
@@ -2438,7 +2513,8 @@ function renderDataTable(container) {
   function drawTbl() {
     const body = wrap.querySelector('#dtRows'); if (!body) return;
     const q = query.trim().toLowerCase();
-    const list = subs.filter(s => !q || String(s.regNo || '').toLowerCase().includes(q) || String((s.data && s.data.nama) || '').toLowerCase().includes(q));
+    const list = subs.filter(s => flt.test(s) && (!q || String(s.regNo || '').toLowerCase().includes(q) || String((s.data && s.data.nama) || '').toLowerCase().includes(q)));
+    curList = list; flt.setCount(list.length, subs.length);
     list.sort((x, y) => {
       const a = sortVal(x, sortKey), b = sortVal(y, sortKey);
       return (typeof a === 'number' ? a - b : String(a).localeCompare(String(b), 'id', { numeric: true, sensitivity: 'base' })) * sortDir;
@@ -2454,9 +2530,9 @@ function renderDataTable(container) {
   const sIn = wrap.querySelector('#dtSearch'); if (sIn) sIn.oninput = () => { query = sIn.value; drawTbl(); };
   drawTbl();
 
-  wrap.querySelector('#expXlsx').onclick = () => downloadSubmissionsExcel(subs);
+  wrap.querySelector('#expXlsx').onclick = () => downloadSubmissionsExcel(curList, 'Filter');
 
-  wrap.querySelector('#expCsv').onclick = () => downloadSubmissionsCsv(subs);
+  wrap.querySelector('#expCsv').onclick = () => downloadSubmissionsCsv(curList, 'Filter');
 
   wrap.querySelector('#tplBtn').onclick = () => downloadImportTemplate();
   wrap.querySelector('#impBtn').onclick = () => wrap.querySelector('#impFile').click();
@@ -4082,6 +4158,7 @@ function viewStaf(kind) {
   const tone = isGuru ? 'teal' : 'indigo';
   let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false;
   let yearFilter = String(DB.getSettings().year || 'ALL');
+  const sFilterState = {};
   // Tab: Kepala Sekolah = Rekapitulasi + Data Pendaftar; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
   const stabs = isGuru
     ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
@@ -4448,11 +4525,13 @@ function viewStaf(kind) {
         </div>
       </div>
     `);
+    const flt = createSubFilter(subFilterLevels(schema), () => rows.filter(s => (yearFilter === 'ALL' || String(s.year) === yearFilter) && (!onlyMine || mine(s))), () => drawRows(), sFilterState);
+    table.insertBefore(flt.node, table.children[1]);
     const cols = 6 + extraFields.length;
     function visible() {
       const t = q.trim().toLowerCase();
       return rows
-        .filter(s => (yearFilter === 'ALL' || String(s.year) === yearFilter) && (!onlyMine || mine(s)) &&
+        .filter(s => (yearFilter === 'ALL' || String(s.year) === yearFilter) && (!onlyMine || mine(s)) && flt.test(s) &&
           (!t || String(s.regNo || '').toLowerCase().includes(t) || String((s.data && s.data.nama) || '').toLowerCase().includes(t)))
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     }
@@ -4461,7 +4540,7 @@ function viewStaf(kind) {
       if (!loaded) { tb.innerHTML = `<tr><td colspan="${cols}" class="p-6 text-center text-slate-500">Memuat...</td></tr>`; return; }
       const vis = visible();
       table.querySelector('#count').textContent = `Menampilkan ${vis.length} dari ${rows.length} pendaftar.`;
-      if (!vis.length) { tb.innerHTML = `<tr><td colspan="${cols}" class="p-6 text-center text-slate-500">Belum ada data untuk tahun ajaran / pencarian ini.</td></tr>`; return; }
+      if (!vis.length) { tb.innerHTML = `<tr><td colspan="${cols}" class="p-6 text-center text-slate-500">Belum ada data untuk tahun ajaran / filter / pencarian ini.</td></tr>`; return; }
       tb.innerHTML = vis.map(s => `
         <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 ${s.withdrawn ? 'bg-rose-50 dark:bg-rose-500/10' : ''}">
           <td class="p-2 font-mono font-bold text-sky-700 dark:text-sky-300 whitespace-nowrap">${esc(s.regNo || '')}</td>
@@ -4483,7 +4562,7 @@ function viewStaf(kind) {
         </tr>`).join('');
     }
     table.querySelector('#s').oninput = e => { q = e.target.value; drawRows(); };
-    const mo = table.querySelector('#mineOnly'); if (mo) mo.onchange = e => { onlyMine = e.target.checked; drawRows(); };
+    const mo = table.querySelector('#mineOnly'); if (mo) mo.onchange = e => { onlyMine = e.target.checked; flt.refresh(); drawRows(); };
     table.querySelector('#reload').onclick = load;
     table.onclick = async e => {
       const b = e.target.closest('button[data-act]'); if (!b) return;
