@@ -4805,5 +4805,36 @@ loadFromSupabase()
     document.getElementById('app').innerHTML = '<div class="text-center py-20 text-rose-500 font-bold">Gagal terhubung ke Supabase.<br><span class="font-normal text-sm text-slate-500">Periksa URL/API key dan pastikan tabel spmb_settings, spmb_schema, spmb_submissions sudah dibuat.</span></div>';
   });
 </script>
+<!-- Tombol navigasi mengambang: Kembali, Muat Ulang, Maju -->
+<style>
+  #navPill{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:45;display:flex;align-items:center;gap:2px;padding:4px 6px;border-radius:9999px;background:rgba(71,85,105,.78);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(15,23,42,.28)}
+  #navPill button{width:36px;height:34px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;color:#fff;border-radius:9999px;cursor:pointer;transition:background .15s,opacity .15s}
+  #navPill button:hover:not(:disabled){background:rgba(255,255,255,.18)}
+  #navPill button:disabled{opacity:.4;cursor:default}
+  #navPill svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+  body{padding-bottom:3.75rem}
+  @media print{#navPill{display:none!important}body{padding-bottom:0}}
+</style>
+<div id="navPill" role="navigation" aria-label="Navigasi halaman">
+  <button type="button" id="navBack" title="Kembali" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <button type="button" id="navReload" title="Muat ulang" aria-label="Muat ulang"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
+  <button type="button" id="navFwd" title="Maju" aria-label="Maju"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+</div>
+<script>
+(function () {
+  var b = document.getElementById('navBack'), r = document.getElementById('navReload'), f = document.getElementById('navFwd');
+  if (!b || !r || !f) return;
+  b.onclick = function () { history.back(); };
+  f.onclick = function () { history.forward(); };
+  r.onclick = function () { location.reload(); };
+  // Status aktif/nonaktif tombol (hanya bila browser mendukung Navigation API; selain itu tombol tetap aktif)
+  function sync() {
+    try { if (window.navigation) { b.disabled = !navigation.canGoBack; f.disabled = !navigation.canGoForward; } } catch (e) {}
+  }
+  try { if (window.navigation) { navigation.addEventListener('currententrychange', sync); } } catch (e) {}
+  window.addEventListener('popstate', sync); window.addEventListener('hashchange', sync);
+  sync();
+})();
+</script>
 </body>
 </html>
