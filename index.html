@@ -148,6 +148,14 @@
   @keyframes wsFloat { 0%,100% { transform: translate(0,0); } 50% { transform: translate(20px,-24px); } }
   @media (prefers-reduced-motion: reduce) { #welcomeSplash *, #welcomeSplash { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } #welcomeSplash .ws-confetti, #welcomeSplash .ws-spark { display: none; } }
   @media print { #welcomeSplash { display: none !important; } }
+  /* Highlight baris sekolah yang diklik (tabel Jumlah Pendaftar per Sekolah) */
+  .sek-row { cursor: pointer; }
+  .sek-row:hover > td { background-color: rgba(99,102,241,.07); }
+  tr.sek-hl > td { background-color: #fef08a !important; color: #0f172a !important; border-top-color: #eab308 !important; border-bottom-color: #eab308 !important; }
+  tr.sek-hl > td:first-child { box-shadow: inset 4px 0 0 #ca8a04; }
+  html.dark tr.sek-hl > td { background-color: rgba(250,204,21,.28) !important; color: #fef9c3 !important; border-top-color: #facc15 !important; border-bottom-color: #facc15 !important; }
+  html.dark tr.sek-hl > td:first-child { box-shadow: inset 4px 0 0 #facc15; }
+  @media print { tr.sek-hl > td { background-color: transparent !important; box-shadow: none !important; } }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
@@ -1211,6 +1219,16 @@ function sekolahRekapAoa(c) {
   t.push(c.totalAktif);
   return [head, ...rows, t];
 }
+// Klik baris sekolah -> seluruh baris (No sampai Total Semua) di-highlight; klik lagi untuk melepas
+function sekolahToggleHL(tr) {
+  const key = tr.getAttribute('data-sek');
+  const was = tr.classList.contains('sek-hl');
+  const tbody = tr.parentElement;
+  tbody.querySelectorAll('tr.sek-hl').forEach(x => x.classList.remove('sek-hl'));
+  if (was) { window.__sekHL = ''; return; }
+  tr.classList.add('sek-hl');
+  window.__sekHL = key;
+}
 function sekolahRekapHtml(c, q) {
   const e = v => String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   if (!c.fSek) return '<div class="text-center py-10 text-slate-500 text-sm">Belum ada field "Asal Sekolah" di formulir, jadi belum bisa dihitung per sekolah.</div>';
@@ -1226,7 +1244,7 @@ function sekolahRekapHtml(c, q) {
     c.jurusan.map(j => `<th colspan="${sub}" class="${th}${C}">${e(j)}</th>`).join('') +
     `<th rowspan="2" class="${th}${C}">Total Semua</th></tr>`;
   const head2 = '<tr>' + c.jurusan.map(() => `<th class="${th}${C} font-semibold">Laki-laki</th><th class="${th}${C} font-semibold">Perempuan</th>${c.hasX ? `<th class="${th}${C} font-semibold">Tanpa JK</th>` : ''}<th class="${th}${C} font-semibold">Total</th>`).join('') + '</tr>';
-  const rowHtml = (r, i) => `<tr><td class="${cell}${C}">${i + 1}</td><td class="${cell}${Lf} font-bold">${e(r.nama)}</td>` +
+  const rowHtml = (r, i) => `<tr class="sek-row${r.nama.toLowerCase() === window.__sekHL ? ' sek-hl' : ''}" data-sek="${e(r.nama.toLowerCase())}" onclick="sekolahToggleHL(this)" title="Klik untuk menandai baris ini"><td class="${cell}${C}">${i + 1}</td><td class="${cell}${Lf} font-bold">${e(r.nama)}</td>` +
     c.jurusan.map(j => { const x = r.cnt[j] || { L: 0, P: 0, X: 0 }; return `<td class="${cell}${C}">${x.L}</td><td class="${cell}${C}">${x.P}</td>${c.hasX ? `<td class="${cell}${C}">${x.X}</td>` : ''}<td class="${cell}${C} font-bold bg-slate-50 dark:bg-slate-900/50">${x.L + x.P + x.X}</td>`; }).join('') +
     `<td class="${cell}${C} font-black">${r.total}</td></tr>`;
   const sum = (j, k) => shown.reduce((a, r) => a + ((r.cnt[j] || {})[k] || 0), 0);
