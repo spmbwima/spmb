@@ -151,6 +151,7 @@
   /* Highlight baris sekolah yang diklik (tabel Jumlah Pendaftar per Sekolah) */
   .sek-row { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   @media (hover: hover) { .sek-row:hover > td { background-color: rgba(99,102,241,.07); } }
+  tbody#rows > tr, tbody#dtRows > tr { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   tr.sek-hl > td { background-color: #fef08a !important; color: #0f172a !important; border-top-color: #eab308 !important; border-bottom-color: #eab308 !important; }
   tr.sek-hl > td:first-child { box-shadow: inset 4px 0 0 #ca8a04; }
   html.dark tr.sek-hl > td { background-color: rgba(250,204,21,.28) !important; color: #fef9c3 !important; border-top-color: #facc15 !important; border-bottom-color: #facc15 !important; }
@@ -4864,6 +4865,39 @@ loadFromSupabase()
   try { if (window.navigation) { navigation.addEventListener('currententrychange', sync); } } catch (e) {}
   window.addEventListener('popstate', sync); window.addEventListener('hashchange', sync);
   sync();
+})();
+</script>
+<script>
+// Highlight baris di tabel Data Pendaftar (Panel Panitia, Panel Admin, portal Guru/Kepala Sekolah):
+// klik/ketuk baris untuk menandai; klik lagi melepas. Tetap tertandai walau tabel digambar ulang (cari, urut, filter, Verify, dll).
+(function () {
+  var TB = 'tbody#rows > tr, tbody#dtRows > tr';
+  var sel = {}; // id tbody -> nomor pendaftaran baris yang ditandai
+  function keyOf(tr) { var td = tr.cells && tr.cells[0]; return td ? td.textContent.trim() : ''; }
+  function isData(tr) { return tr.cells.length > 1 && !tr.cells[0].hasAttribute('colspan'); }
+  function apply(tb) {
+    var k = sel[tb.id];
+    var rs = tb.rows, found = false;
+    for (var i = 0; i < rs.length; i++) {
+      var on = !!k && !found && isData(rs[i]) && keyOf(rs[i]) === k;
+      if (on) found = true;
+      rs[i].classList.toggle('sek-hl', on);
+    }
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('button, a, input, select, textarea, label')) return;
+    var tr = e.target.closest(TB);
+    if (!tr || !isData(tr)) return;
+    var tb = tr.parentElement, k = keyOf(tr);
+    sel[tb.id] = (sel[tb.id] === k) ? '' : k;
+    apply(tb);
+  });
+  new MutationObserver(function (ms) {
+    for (var i = 0; i < ms.length; i++) {
+      var t = ms[i].target;
+      if (t.tagName === 'TBODY' && (t.id === 'rows' || t.id === 'dtRows')) apply(t);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
 </body>
