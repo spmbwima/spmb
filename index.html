@@ -1211,19 +1211,20 @@ function sekolahRekapHtml(c, q) {
   if (!c.list.length) return '<div class="text-center py-10 text-slate-500 text-sm">Belum ada pendaftar pada filter ini.</div>';
   if (!shown.length) return '<div class="text-center py-10 text-slate-500 text-sm">Sekolah tidak ditemukan.</div>';
   const sub = c.hasX ? 4 : 3;
-  const th = 'p-2 text-center border border-slate-200 dark:border-slate-700';
-  const cell = 'p-2 text-center border border-slate-200 dark:border-slate-800';
-  const head1 = `<tr><th rowspan="2" class="${th}">No</th><th rowspan="2" class="${th} text-left">Nama Sekolah</th>` +
-    c.jurusan.map(j => `<th colspan="${sub}" class="${th}">${e(j)}</th>`).join('') +
-    `<th rowspan="2" class="${th}">Total Semua</th></tr>`;
-  const head2 = '<tr>' + c.jurusan.map(() => `<th class="${th} font-semibold">Laki-laki</th><th class="${th} font-semibold">Perempuan</th>${c.hasX ? `<th class="${th} font-semibold">Tanpa JK</th>` : ''}<th class="${th} font-semibold">Total</th>`).join('') + '</tr>';
-  const rowHtml = (r, i) => `<tr><td class="${cell}">${i + 1}</td><td class="${cell} text-left font-bold">${e(r.nama)}</td>` +
-    c.jurusan.map(j => { const x = r.cnt[j] || { L: 0, P: 0, X: 0 }; return `<td class="${cell}">${x.L}</td><td class="${cell}">${x.P}</td>${c.hasX ? `<td class="${cell}">${x.X}</td>` : ''}<td class="${cell} font-bold bg-slate-50 dark:bg-slate-900/50">${x.L + x.P + x.X}</td>`; }).join('') +
-    `<td class="${cell} font-black">${r.total}</td></tr>`;
+  const th = 'p-2 border border-slate-200 dark:border-slate-700';
+  const cell = 'p-2 border border-slate-200 dark:border-slate-800';
+  const C = ' text-center', Lf = ' text-left';
+  const head1 = `<tr><th rowspan="2" class="${th}${C}">No</th><th rowspan="2" class="${th}${Lf}">Nama Sekolah</th>` +
+    c.jurusan.map(j => `<th colspan="${sub}" class="${th}${C}">${e(j)}</th>`).join('') +
+    `<th rowspan="2" class="${th}${C}">Total Semua</th></tr>`;
+  const head2 = '<tr>' + c.jurusan.map(() => `<th class="${th}${C} font-semibold">Laki-laki</th><th class="${th}${C} font-semibold">Perempuan</th>${c.hasX ? `<th class="${th}${C} font-semibold">Tanpa JK</th>` : ''}<th class="${th}${C} font-semibold">Total</th>`).join('') + '</tr>';
+  const rowHtml = (r, i) => `<tr><td class="${cell}${C}">${i + 1}</td><td class="${cell}${Lf} font-bold">${e(r.nama)}</td>` +
+    c.jurusan.map(j => { const x = r.cnt[j] || { L: 0, P: 0, X: 0 }; return `<td class="${cell}${C}">${x.L}</td><td class="${cell}${C}">${x.P}</td>${c.hasX ? `<td class="${cell}${C}">${x.X}</td>` : ''}<td class="${cell}${C} font-bold bg-slate-50 dark:bg-slate-900/50">${x.L + x.P + x.X}</td>`; }).join('') +
+    `<td class="${cell}${C} font-black">${r.total}</td></tr>`;
   const sum = (j, k) => shown.reduce((a, r) => a + ((r.cnt[j] || {})[k] || 0), 0);
-  const foot = `<tr class="bg-slate-100 dark:bg-slate-900 font-bold"><td class="${cell}" colspan="2">TOTAL</td>` +
-    c.jurusan.map(j => { const L = sum(j, 'L'), P = sum(j, 'P'), X = sum(j, 'X'); return `<td class="${cell}">${L}</td><td class="${cell}">${P}</td>${c.hasX ? `<td class="${cell}">${X}</td>` : ''}<td class="${cell}">${L + P + X}</td>`; }).join('') +
-    `<td class="${cell} font-black">${shown.reduce((a, r) => a + r.total, 0)}</td></tr>`;
+  const foot = `<tr class="bg-slate-100 dark:bg-slate-900 font-bold"><td class="${cell}${Lf}" colspan="2">TOTAL</td>` +
+    c.jurusan.map(j => { const L = sum(j, 'L'), P = sum(j, 'P'), X = sum(j, 'X'); return `<td class="${cell}${C}">${L}</td><td class="${cell}${C}">${P}</td>${c.hasX ? `<td class="${cell}${C}">${X}</td>` : ''}<td class="${cell}${C}">${L + P + X}</td>`; }).join('') +
+    `<td class="${cell}${C} font-black">${shown.reduce((a, r) => a + r.total, 0)}</td></tr>`;
   return `<div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800"><table class="w-full text-sm text-slate-700 dark:text-slate-200 border-collapse">
     <thead class="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 text-xs uppercase font-bold">${head1}${head2}</thead>
     <tbody>${shown.map(rowHtml).join('')}</tbody><tfoot>${foot}</tfoot></table></div>`;
@@ -1263,10 +1264,10 @@ function viewPanitia() {
 
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         <button data-ptab="rekap" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekapitulasi</button>
-        <button data-ptab="guru" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekap per Guru</button>
-        <button data-ptab="sekolah" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Jumlah per Sekolah</button>
         <button data-ptab="list" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
+        <button data-ptab="guru" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekap per Guru</button>
         <button data-ptab="target" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target Siswa</button>
+        <button data-ptab="sekolah" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Jumlah per Sekolah</button>
       </div>
 
       <div id="tabGuru" class="hidden space-y-4">
@@ -4261,10 +4262,10 @@ function viewStaf(kind) {
   let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false;
   let yearFilter = String(DB.getSettings().year || 'ALL');
   const sFilterState = {};
-  // Tab: Kepala Sekolah = Rekapitulasi + Data Pendaftar; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
+  // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
   const stabs = isGuru
     ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'list', l: 'Data Pendaftar' }];
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
