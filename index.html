@@ -1156,6 +1156,14 @@ function viewSiswa() {
 }
 
 
+// Ingat tab yang sedang dibuka per portal, supaya Muat Ulang tidak pindah ke tab lain
+function tabMem(key, val) {
+  try {
+    if (val === undefined) return sessionStorage.getItem('spmb_tabmem_' + key) || '';
+    sessionStorage.setItem('spmb_tabmem_' + key, val);
+  } catch (e) { return ''; }
+}
+
 // ===== Jumlah Pendaftar per Sekolah (Panitia & Kepala Sekolah) =====
 // Baris = asal sekolah; kolom = tiap pilihan jurusan, masing-masing dipecah Laki-laki / Perempuan / Total.
 // Hanya pendaftar aktif (yang cabut berkas/keluar tidak dihitung). Pilihan jurusan mengikuti Form Builder.
@@ -1583,7 +1591,7 @@ function viewPanitia() {
   // Tab Panel Panitia: Rekapitulasi (statistik) dan Data Pendaftar (daftar masuk) dipisah
   let ptab = 'rekap';
   function setPtab(t) {
-    ptab = t;
+    ptab = t; tabMem('panitia', t);
     wrap.querySelector('#tabRekap').classList.toggle('hidden', t !== 'rekap');
     wrap.querySelector('#tabGuru').classList.toggle('hidden', t !== 'guru');
     wrap.querySelector('#tabSekolah').classList.toggle('hidden', t !== 'sekolah');
@@ -1848,7 +1856,7 @@ function viewPanitia() {
   }
   drawStats();
   renderList();
-  setPtab('rekap');
+  { const sv = tabMem('panitia'); setPtab(sv && wrap.querySelector(`[data-ptab="${sv}"]`) ? sv : 'rekap'); }
   document.getElementById('app').replaceChildren(wrap);
 }
 
@@ -1988,7 +1996,8 @@ function viewAdmin() {
     if(activeTab==='settings') renderSettings(c);
   }
   
-  wrap.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => { activeTab = b.dataset.tab; updateTabs(); });
+  wrap.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => { activeTab = b.dataset.tab; tabMem('admin', activeTab); updateTabs(); });
+  { const sv = tabMem('admin'); if (sv && wrap.querySelector(`.tab-btn[data-tab="${sv}"]`)) activeTab = sv; }
   updateTabs(); document.getElementById('app').replaceChildren(wrap);
 }
 
@@ -4720,6 +4729,7 @@ function viewStaf(kind) {
 
   // ---- Tab (hanya muncul untuk guru wali kelas) ----
   function setTab(t) {
+    tabMem(kind, t);
     wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
@@ -4744,7 +4754,7 @@ function viewStaf(kind) {
 
   drawYears();
   document.getElementById('app').replaceChildren(wrap);
-  if (stabs.length) setTab(stabs[0].id);
+  if (stabs.length) { const sv = tabMem(kind); setTab(stabs.some(x => x.id === sv) ? sv : stabs[0].id); }
   load();
 }
 
