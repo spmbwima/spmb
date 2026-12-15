@@ -1155,6 +1155,85 @@ function viewSiswa() {
   render();
 }
 
+
+// ===== Jumlah Pendaftar per Sekolah (Panitia & Kepala Sekolah) =====
+// Baris = asal sekolah; kolom = tiap pilihan jurusan, masing-masing dipecah Laki-laki / Perempuan / Total.
+// Hanya pendaftar aktif (yang cabut berkas/keluar tidak dihitung). Pilihan jurusan mengikuti Form Builder.
+function sekolahRekapCompute(subs, schema) {
+  const fnd = (ids, re, types) => schema.find(f => ids.includes(f.id) && types.includes(f.type)) || schema.find(f => re.test(f.label || '') && types.includes(f.type));
+  const fSek = fnd(['asal_sekolah', 'sekolah'], /asal\s*sekolah|sekolah/i, ['text', 'cari', 'select']);
+  const fJur = fnd(['jurusan'], /jurusan/i, ['select']);
+  const fGen = fnd(['gender'], /jenis\s*kelamin|gender/i, ['select']);
+  const act = subs.filter(s => !s.withdrawn);
+  const jurusan = (fJur && fJur.options ? fJur.options.slice() : []);
+  const norm = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const map = new Map();
+  let adaLain = false;
+  act.forEach(s => {
+    const d = s.data || {};
+    const nama = norm(fSek ? d[fSek.id] : '') || '(Belum diisi)';
+    const k = nama.toLowerCase();
+    if (!map.has(k)) map.set(k, { nama, total: 0, cnt: {} });
+    const r = map.get(k);
+    let j = norm(fJur ? d[fJur.id] : '');
+    if (!j) j = '(Belum memilih)';
+    if (!jurusan.includes(j)) { jurusan.push(j); adaLain = true; }
+    const g = norm(fGen ? d[fGen.id] : '');
+    const gk = /^l/i.test(g) ? 'L' : /^p/i.test(g) ? 'P' : 'X';
+    const c = r.cnt[j] || (r.cnt[j] = { L: 0, P: 0, X: 0 });
+    c[gk]++; r.total++;
+  });
+  const list = Array.from(map.values()).sort((a, b) => b.total - a.total || a.nama.localeCompare(b.nama, 'id'));
+  const grand = {}; jurusan.forEach(j => grand[j] = { L: 0, P: 0, X: 0 });
+  list.forEach(r => jurusan.forEach(j => { const c = r.cnt[j]; if (c) { grand[j].L += c.L; grand[j].P += c.P; grand[j].X += c.X; } }));
+  const hasX = Object.values(grand).some(c => c.X > 0);
+  return { list, jurusan, grand, totalAktif: act.length, hasX, fSek, fJur, fGen };
+}
+function sekolahRekapAoa(c) {
+  const head = ['No', 'Nama Sekolah'];
+  c.jurusan.forEach(j => { head.push(j + ' - Laki-laki', j + ' - Perempuan'); if (c.hasX) head.push(j + ' - Tanpa JK'); head.push(j + ' - Total'); });
+  head.push('Total Semua');
+  const rows = c.list.map((r, i) => {
+    const a = [i + 1, r.nama];
+    c.jurusan.forEach(j => { const x = r.cnt[j] || { L: 0, P: 0, X: 0 }; a.push(x.L, x.P); if (c.hasX) a.push(x.X); a.push(x.L + x.P + x.X); });
+    a.push(r.total); return a;
+  });
+  const t = ['', 'TOTAL'];
+  c.jurusan.forEach(j => { const x = c.grand[j]; t.push(x.L, x.P); if (c.hasX) t.push(x.X); t.push(x.L + x.P + x.X); });
+  t.push(c.totalAktif);
+  return [head, ...rows, t];
+}
+function sekolahRekapHtml(c, q) {
+  const e = v => String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  if (!c.fSek) return '<div class="text-center py-10 text-slate-500 text-sm">Belum ada field "Asal Sekolah" di formulir, jadi belum bisa dihitung per sekolah.</div>';
+  const t = String(q || '').trim().toLowerCase();
+  const shown = t ? c.list.filter(r => r.nama.toLowerCase().includes(t)) : c.list;
+  if (!c.list.length) return '<div class="text-center py-10 text-slate-500 text-sm">Belum ada pendaftar pada filter ini.</div>';
+  if (!shown.length) return '<div class="text-center py-10 text-slate-500 text-sm">Sekolah tidak ditemukan.</div>';
+  const sub = c.hasX ? 4 : 3;
+  const th = 'p-2 text-center border border-slate-200 dark:border-slate-700';
+  const cell = 'p-2 text-center border border-slate-200 dark:border-slate-800';
+  const head1 = `<tr><th rowspan="2" class="${th}">No</th><th rowspan="2" class="${th} text-left">Nama Sekolah</th>` +
+    c.jurusan.map(j => `<th colspan="${sub}" class="${th}">${e(j)}</th>`).join('') +
+    `<th rowspan="2" class="${th}">Total Semua</th></tr>`;
+  const head2 = '<tr>' + c.jurusan.map(() => `<th class="${th} font-semibold">Laki-laki</th><th class="${th} font-semibold">Perempuan</th>${c.hasX ? `<th class="${th} font-semibold">Tanpa JK</th>` : ''}<th class="${th} font-semibold">Total</th>`).join('') + '</tr>';
+  const rowHtml = (r, i) => `<tr><td class="${cell}">${i + 1}</td><td class="${cell} text-left font-bold">${e(r.nama)}</td>` +
+    c.jurusan.map(j => { const x = r.cnt[j] || { L: 0, P: 0, X: 0 }; return `<td class="${cell}">${x.L}</td><td class="${cell}">${x.P}</td>${c.hasX ? `<td class="${cell}">${x.X}</td>` : ''}<td class="${cell} font-bold bg-slate-50 dark:bg-slate-900/50">${x.L + x.P + x.X}</td>`; }).join('') +
+    `<td class="${cell} font-black">${r.total}</td></tr>`;
+  const sum = (j, k) => shown.reduce((a, r) => a + ((r.cnt[j] || {})[k] || 0), 0);
+  const foot = `<tr class="bg-slate-100 dark:bg-slate-900 font-bold"><td class="${cell}" colspan="2">TOTAL</td>` +
+    c.jurusan.map(j => { const L = sum(j, 'L'), P = sum(j, 'P'), X = sum(j, 'X'); return `<td class="${cell}">${L}</td><td class="${cell}">${P}</td>${c.hasX ? `<td class="${cell}">${X}</td>` : ''}<td class="${cell}">${L + P + X}</td>`; }).join('') +
+    `<td class="${cell} font-black">${shown.reduce((a, r) => a + r.total, 0)}</td></tr>`;
+  return `<div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800"><table class="w-full text-sm text-slate-700 dark:text-slate-200 border-collapse">
+    <thead class="bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 text-xs uppercase font-bold">${head1}${head2}</thead>
+    <tbody>${shown.map(rowHtml).join('')}</tbody><tfoot>${foot}</tfoot></table></div>`;
+}
+function sekolahRekapDownload(c, yearLabel) {
+  if (!c.list.length) { toast('Belum ada data pendaftar', 'error'); return; }
+  const ya = (yearLabel === 'ALL' ? 'Semua' : String(yearLabel)).replace(/[\/\\]/g, '-');
+  buildAndDownloadXlsx(sekolahRekapAoa(c), 'Pendaftar per Sekolah', `Pendaftar_per_Sekolah_${ya}.xlsx`);
+}
+
 function viewPanitia() {
   if (sessionStorage.getItem('spmb_panitia_auth') !== '1') return renderLogin('panitia');
 
@@ -1185,6 +1264,7 @@ function viewPanitia() {
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         <button data-ptab="rekap" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekapitulasi</button>
         <button data-ptab="guru" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekap per Guru</button>
+        <button data-ptab="sekolah" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Jumlah per Sekolah</button>
         <button data-ptab="list" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
         <button data-ptab="target" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target Siswa</button>
       </div>
@@ -1204,6 +1284,18 @@ function viewPanitia() {
         </div>
         <div id="guruCards" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
         <div id="guruBody"></div>
+      </div>
+
+<div id="tabSekolah" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Jumlah Pendaftar per Sekolah</h3>
+            <p class="text-xs text-slate-500">Dihitung dari Asal Sekolah pada pendaftar aktif (cabut berkas/keluar tidak dihitung), dipecah per jurusan dan jenis kelamin. Mengikuti filter Tahun Ajaran di atas.</p>
+          </div>
+          <button id="sekXls" type="button" class="ml-auto px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow">Download Excel</button>
+        </div>
+        <input id="sekQ" type="text" placeholder="Cari nama sekolah..." class="w-full sm:w-64 p-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm">
+        <div id="sekBody"></div>
       </div>
 
       <div id="tabRekap" class="space-y-6">
@@ -1292,7 +1384,15 @@ function viewPanitia() {
 
     wrap.querySelector('#breakdownCards').innerHTML = breakdownCards.join('');
     drawGuru();
+    drawSekolah();
   }
+  function drawSekolah() {
+    const body = wrap.querySelector('#sekBody');
+    if (!body) return;
+    body.innerHTML = sekolahRekapHtml(sekolahRekapCompute(getFilteredSubs(), schema), wrap.querySelector('#sekQ').value);
+  }
+  wrap.querySelector('#sekQ').oninput = drawSekolah;
+  wrap.querySelector('#sekXls').onclick = () => sekolahRekapDownload(sekolahRekapCompute(getFilteredSubs(), schema), yearFilter);
 
   // ===== Rekap per Guru: berapa siswa yang dibawa setiap guru =====
   function guruCompute() {
@@ -1485,6 +1585,8 @@ function viewPanitia() {
     ptab = t;
     wrap.querySelector('#tabRekap').classList.toggle('hidden', t !== 'rekap');
     wrap.querySelector('#tabGuru').classList.toggle('hidden', t !== 'guru');
+    wrap.querySelector('#tabSekolah').classList.toggle('hidden', t !== 'sekolah');
+    if (t === 'sekolah') drawSekolah();
     wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
     if (t === 'target') renderTargetAdmin(wrap.querySelector('#tabTarget'));
@@ -4162,7 +4264,7 @@ function viewStaf(kind) {
   // Tab: Kepala Sekolah = Rekapitulasi + Data Pendaftar; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
   const stabs = isGuru
     ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'list', l: 'Data Pendaftar' }];
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'list', l: 'Data Pendaftar' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
@@ -4206,6 +4308,17 @@ function viewStaf(kind) {
         </div>
         <div id="guruCards" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
         <div id="guruBody"></div>
+      </div>`}
+      ${isGuru ? '' : `<div id="tabSekolah" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Jumlah Pendaftar per Sekolah</h3>
+            <p class="text-xs text-slate-500">Dihitung dari Asal Sekolah pada pendaftar aktif (cabut berkas/keluar tidak dihitung), dipecah per jurusan dan jenis kelamin. Mengikuti filter Tahun Ajaran di atas.</p>
+          </div>
+          <button id="sekXls" type="button" class="ml-auto px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm shadow">Download Excel</button>
+        </div>
+        <input id="sekQ" type="text" placeholder="Cari nama sekolah..." class="w-full sm:w-64 p-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-sm">
+        <div id="sekBody"></div>
       </div>`}
       <div id="tabList"><div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div></div>
       <div id="tabTarget" class="hidden"></div>
@@ -4425,6 +4538,14 @@ function viewStaf(kind) {
     wrap.querySelector('#breakdownCards').innerHTML = breakdownCards.join('');
   }
 
+  // ---- Jumlah Pendaftar per Sekolah (sama dengan tab di Panel Panitia; Kepala Sekolah, hanya lihat) ----
+  function drawSekolah() {
+    const body = wrap.querySelector('#sekBody');
+    if (!body) return;
+    const subs = yearFilter === 'ALL' ? rows : rows.filter(s => String(s.year) === yearFilter);
+    body.innerHTML = sekolahRekapHtml(sekolahRekapCompute(subs, schema), wrap.querySelector('#sekQ').value);
+  }
+
   // ---- Rekap per Guru: berapa siswa yang dibawa setiap guru (sama dengan tab Rekap per Guru di Panel Panitia; Kepala Sekolah, hanya lihat) ----
   function guruCompute() {
     const fields = schema.filter(f => f.type === 'cari' && f.source === 'guru_siswa');
@@ -4586,9 +4707,9 @@ function viewStaf(kind) {
   }
 
   function load() {
-    loaded = false; renderList(); drawStats(); drawGuru();
+    loaded = false; renderList(); drawStats(); drawGuru(); drawSekolah();
     callRpc('spmb_sso_list', { p_pass: ssoPass(kind) })
-      .then(d => { rows = (Array.isArray(d) ? d : []).map(mapSubRow); loaded = true; drawYears(); renderList(); drawStats(); drawGuru(); })
+      .then(d => { rows = (Array.isArray(d) ? d : []).map(mapSubRow); loaded = true; drawYears(); renderList(); drawStats(); drawGuru(); drawSekolah(); })
       .catch(err => {
         if (denied(err)) return;
         loaded = true; renderList(); drawStats();
@@ -4602,6 +4723,7 @@ function viewStaf(kind) {
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
+    { const ts = wrap.querySelector('#tabSekolah'); if (ts) { ts.classList.toggle('hidden', t !== 'sekolah'); if (t === 'sekolah') drawSekolah(); } }
     if (t === 'target' && !waliBuilt) {
       waliBuilt = true;
       viewWali({ sesi: kind, embedded: true, mount: node => wrap.querySelector('#tabTarget').replaceChildren(node) });
@@ -4612,9 +4734,12 @@ function viewStaf(kind) {
     });
   }
   wrap.querySelectorAll('.stab-btn').forEach(b => b.onclick = () => { if (b.dataset.stab === 'list') renderList(); setTab(b.dataset.stab); });
-  wrap.querySelector('#yearFilter').onchange = e => { yearFilter = e.target.value; renderList(); drawStats(); drawGuru(); };
+  wrap.querySelector('#yearFilter').onchange = e => { yearFilter = e.target.value; renderList(); drawStats(); drawGuru(); drawSekolah(); };
   { const ab = wrap.querySelector('#addBtn'); if (ab) ab.onclick = () => openForm(); }
   wrap.querySelector('#outBtn').onclick = ssoKeluar;
+
+  { const sq = wrap.querySelector('#sekQ'); if (sq) sq.oninput = drawSekolah; }
+  { const sx = wrap.querySelector('#sekXls'); if (sx) sx.onclick = () => sekolahRekapDownload(sekolahRekapCompute(yearFilter === 'ALL' ? rows : rows.filter(s => String(s.year) === yearFilter), schema), yearFilter); }
 
   drawYears();
   document.getElementById('app').replaceChildren(wrap);
