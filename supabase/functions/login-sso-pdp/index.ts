@@ -2,7 +2,7 @@
 // EDGE FUNCTION: login-sso-pdp  (project Supabase SPMB)
 // Masuk OTOMATIS ke SPMB dari PDP untuk empat peran:
 //   - as = "siswa" : akun siswa PDP        -> Portal Siswa
-//   - as = "guru"  : akun guru PDP         -> Portal Guru (lihat pendaftar, input calon siswa,
+//   - as = "guru"  : akun guru/staf PDP    -> Portal Guru (lihat pendaftar, input calon siswa,
 //                    edit/hapus miliknya sendiri). Bila ia wali kelas (tahun ajaran aktif),
 //                    tiket membawa daftar kelas -> tab Target Siswa Kelas muncul.
 //   - as = "ks"    : akun Kepala Sekolah   -> Portal Kepala Sekolah (hanya lihat pendaftar)
@@ -122,8 +122,10 @@ Deno.serve(async (req: Request) => {
       // "guru" (semua guru) dan "wali" (lama: hanya guru yang punya penugasan wali kelas)
       const { data: pr, error: pe } = await rapor.from("profiles").select("nama,role").eq("id", user.id).maybeSingle();
       if (pe) return json({ error: "Rapor: " + pe.message }, 400);
-      if (!pr || pr.role !== "guru") {
-        return json({ error: sebagai === "guru" ? "Portal Guru hanya untuk akun guru." : "Portal Wali Kelas hanya untuk guru yang memiliki penugasan wali kelas." }, 403);
+      // Portal Guru terbuka untuk guru DAN staf; Portal Wali Kelas (lama) tetap hanya guru
+      const boleh = !!pr && (pr.role === "guru" || (sebagai === "guru" && pr.role === "staf"));
+      if (!boleh) {
+        return json({ error: sebagai === "guru" ? "Portal Guru hanya untuk akun guru atau staf." : "Portal Wali Kelas hanya untuk guru yang memiliki penugasan wali kelas." }, 403);
       }
       const { data: wk, error: we } = await rapor.from("wali_kelas").select("kelas(nama)").eq("guru_id", user.id).eq("tahun_ajaran_id", ta.id);
       if (we) return json({ error: "Rapor: " + we.message }, 400);

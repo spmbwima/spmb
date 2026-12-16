@@ -1309,12 +1309,14 @@ function viewPanitia() {
 
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         <button data-ptab="target" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target</button>
+        <button data-ptab="riwayat" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Riwayat Kunjungan</button>
         <button data-ptab="rekap" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekapitulasi</button>
         <button data-ptab="list" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
         <button data-ptab="guru" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekap per Guru</button>
         <button data-ptab="sekolah" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Jumlah per Sekolah</button>
       </div>
 
+      <div id="tabRiwayat" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       <div id="tabGuru" class="hidden space-y-4">
         <div class="flex flex-wrap items-center gap-3">
           <div>
@@ -1636,6 +1638,8 @@ function viewPanitia() {
     wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
     if (t === 'target') renderTargetAdmin(wrap.querySelector('#tabTarget'));
+    wrap.querySelector('#tabRiwayat').classList.toggle('hidden', t !== 'riwayat');
+    if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayat'), { pass: () => authPass('panitia'), semua: true });
     wrap.querySelectorAll('.ptab-btn').forEach(b => {
       const a = b.dataset.ptab === t;
       b.className = `ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`;
@@ -4194,6 +4198,103 @@ function renderTargetAdmin(container, opts = {}) {
   load();
 }
 
+// ===== Tab Riwayat Kunjungan (lihat setup_riwayat_kunjungan.sql) =====
+// opts: { pass: () => sandi/tiket, semua: true = semua petugas (panitia/kepsek), false = milik sendiri }
+function renderRiwayatKunjungan(container, opts) {
+  const semua = !!opts.semua;
+  const ST = {
+    fix: ['Fix', 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'],
+    ragu: ['Ragu', 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'],
+    tidak_berminat: ['Tidak Berminat', 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'],
+    belum: ['Belum Ada Hasil', 'bg-slate-200 dark:bg-slate-600/40 text-slate-700 dark:text-slate-200']
+  };
+  const PERAN = { guru: 'Guru/Staf', panitia: 'Panitia', admin: 'Admin' };
+  const WIB = { timeZone: 'Asia/Jakarta' };
+  const tgl = t => new Date(t).toLocaleDateString('id-ID', { ...WIB, weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  const jam = t => new Date(t).toLocaleTimeString('id-ID', { ...WIB, hour: '2-digit', minute: '2-digit' }).replace('.', ':');
+  const stKey = v => ST[v.status] ? v.status : 'belum';
+  const orang = v => v.akun_nama + (semua ? ' (' + (PERAN[v.akun_peran] || v.akun_peran) + ')' : '');
+  const alamat = v => [v.desa && 'Desa ' + v.desa, v.dusun && 'Dusun ' + v.dusun, (v.rt || v.rw) && `RT ${v.rt || '-'}/RW ${v.rw || '-'}`, v.kecamatan && 'Kec. ' + v.kecamatan].filter(Boolean).join(', ');
+  const inp = 'px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white';
+  let rows = [], loaded = false, gagal = false, q = '', st = '', petugas = '';
+
+  const wrap = el(`
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Riwayat Kunjungan</h3>
+          <p class="text-xs text-slate-500">${semua ? 'Semua kunjungan target siswa, terbaru di atas.' : 'Kunjungan target siswa yang Anda lakukan, terbaru di atas.'}</p>
+        </div>
+        <div class="flex gap-2">
+          <button data-r="muat" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
+          <button data-r="xls" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row flex-wrap gap-2">
+        <input data-r="q" type="text" placeholder="Cari nama target, sekolah, atau desa..." class="${inp} w-full sm:w-80">
+        ${semua ? `<select data-r="petugas" aria-label="Petugas" class="${inp}"></select>` : ''}
+        <select data-r="st" aria-label="Hasil kunjungan" class="${inp}"><option value="">Semua hasil</option>${Object.entries(ST).map(([k, o]) => `<option value="${k}">${o[0]}</option>`).join('')}</select>
+      </div>
+      <p data-r="info" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
+      <div data-r="body" class="overflow-x-auto"></div>
+    </div>`);
+  const $ = k => wrap.querySelector(`[data-r="${k}"]`);
+  const tampil = () => {
+    const c = q.trim().toLowerCase();
+    return rows.filter(v => (!st || stKey(v) === st) && (!petugas || orang(v) === petugas) &&
+      (!c || [v.nama, v.sekolah, v.desa, v.dusun, v.kecamatan].join(' ').toLowerCase().includes(c)));
+  };
+
+  function draw() {
+    const body = $('body'), info = $('info');
+    if (!loaded || gagal) { info.textContent = ''; body.innerHTML = `<p class="text-sm text-slate-500">${gagal ? 'Riwayat belum bisa dimuat. Tekan Muat Ulang.' : 'Memuat...'}</p>`; return; }
+    const v = tampil(), n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
+    v.forEach(x => n[stKey(x)]++);
+    info.textContent = `${v.length} kunjungan • ${new Set(v.map(x => String(x.target_id))).size} target • ` + Object.entries(ST).map(([k, o]) => `${o[0]} ${n[k]}`).join(' • ');
+    if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada kunjungan yang cocok dengan pencarian.' : 'Belum ada kunjungan. Kunjungan tercatat setelah tombol Kunjungi di daftar Target ditekan.'}</p>`; return; }
+    const th = t => `<th class="px-3 py-2 text-left">${t}</th>`;
+    body.innerHTML = `<table class="grid-table text-sm min-w-full">
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No') + th('Waktu (WIB)') + (semua ? th('Petugas') : '') + th('Target') + th('Alamat') + th('Hasil')}</tr></thead>
+      <tbody class="text-slate-800 dark:text-slate-100">${v.map((x, i) => `<tr>
+        <td class="px-3 py-2">${i + 1}</td>
+        <td class="px-3 py-2 whitespace-nowrap">${esc(tgl(x.visited_at))}<br><span class="text-xs text-slate-500">${esc(jam(x.visited_at))}</span></td>
+        ${semua ? `<td class="px-3 py-2"><b>${esc(x.akun_nama)}</b><br><span class="text-xs text-slate-500">${esc(PERAN[x.akun_peran] || x.akun_peran)}</span></td>` : ''}
+        <td class="px-3 py-2"><b>${esc(x.nama || '-')}</b><br><span class="text-xs text-slate-500">${esc(x.sekolah || '-')}</span></td>
+        <td class="px-3 py-2 min-w-[12rem]">${esc(alamat(x) || '-')}</td>
+        <td class="px-3 py-2"><span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${ST[stKey(x)][1]}">${ST[stKey(x)][0]}</span></td>
+      </tr>`).join('')}</tbody></table>`;
+  }
+
+  async function load() {
+    loaded = false; gagal = false; draw();
+    try {
+      const d = await callRpc('spmb_riwayat_kunjungan', { p_pass: opts.pass() });
+      rows = Array.isArray(d) ? d : [];
+      if (semua) {
+        const daftar = [...new Set(rows.map(orang))].sort((a, b) => a.localeCompare(b));
+        if (!daftar.includes(petugas)) petugas = '';
+        $('petugas').innerHTML = '<option value="">Semua petugas</option>' + daftar.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+        $('petugas').value = petugas;
+      }
+    } catch (err) { rows = []; gagal = true; rpcFail('Gagal memuat riwayat. Pastikan setup_riwayat_kunjungan.sql sudah dijalankan.', err); }
+    loaded = true; draw();
+  }
+
+  $('q').oninput = e => { q = e.target.value; draw(); };
+  $('st').onchange = e => { st = e.target.value; draw(); };
+  if (semua) $('petugas').onchange = e => { petugas = e.target.value; draw(); };
+  $('muat').onclick = load;
+  $('xls').onclick = () => {
+    const v = tampil();
+    if (!v.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
+    const aoa = [['No', 'Hari, Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Hasil']];
+    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0]]));
+    buildAndDownloadXlsx(aoa, 'Riwayat Kunjungan', 'Riwayat_Kunjungan.xlsx');
+  };
+  container.replaceChildren(wrap);
+  load();
+}
+
 // ===== Admin Keuangan > Data Kunjungan Target: rekap per guru/staf dan data per minggu (Senin-Minggu, WIB) =====
 // Sumber: spmb_target_kunjungan_all (semua kunjungan + riwayat) dan spmb_target_all (data target). Lihat setup_target_kunjungan.sql.
 function renderKunjunganAdmin(container) {
@@ -4604,6 +4705,19 @@ function viewWali(opts) {
     v.forEach(s => s.targets.forEach(t => aoa.push([++n, s.kelas, s.nama, t.nama, t.sekolah, t.desa, t.dusun, t.rt, t.rw, t.kecamatan, fmtD(t.created_at), miripTeks(t), adaMirip(t) ? t.input_ke || '' : '', daftarTeks(t)])));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_Kelas_${kelasList.join('_').replace(/[\\\/:*?"<>|\s]/g, '-')}.xlsx`);
   };
+  if (!embedded) {   // Portal Wali Kelas berdiri sendiri: dua tab
+    const [kepala, ...isi] = wrap.children;
+    const bar = el('<div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto"><button type="button" data-wt="target">Target Kelas</button><button type="button" data-wt="riwayat">Riwayat Kunjungan</button></div>');
+    const pTarget = el('<div class="space-y-6"></div>'), pRiw = el('<div class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>');
+    pTarget.append(...isi); kepala.after(bar, pTarget, pRiw);
+    const pilihTab = t => {
+      pTarget.classList.toggle('hidden', t !== 'target'); pRiw.classList.toggle('hidden', t !== 'riwayat');
+      if (t === 'riwayat') renderRiwayatKunjungan(pRiw, { pass: () => ssoPass(SK), semua: false });
+      bar.querySelectorAll('[data-wt]').forEach(b => b.className = `px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${b.dataset.wt === t ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`);
+    };
+    bar.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => pilihTab(b.dataset.wt));
+    pilihTab('target');
+  }
   if (embedded && opts.mount) opts.mount(wrap); else document.getElementById('app').replaceChildren(wrap);
   load();
 }
@@ -4631,8 +4745,8 @@ function viewStaf(kind) {
   const sFilterState = {};
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
   const stabs = isGuru
-    ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }];
+    ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'riwayat', l: 'Riwayat Kunjungan' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
@@ -4691,6 +4805,7 @@ function viewStaf(kind) {
       <div id="tabList"><div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div></div>
       <div id="tabTarget" class="hidden"></div>
       <div id="tabDaftarTarget" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
+      <div id="tabRiwayatStaf" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
         <a href="${esc(buildPortalLink('panitia'))}" target="_blank" rel="noopener" class="font-bold underline">Panitia</a> •
         <a href="${esc(buildPortalLink('admin'))}" target="_blank" rel="noopener" class="font-bold underline">Admin</a></p>
@@ -5097,6 +5212,8 @@ function viewStaf(kind) {
       daftarBuilt = true;
       renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true, kunciHasil: true });
     }
+    wrap.querySelector('#tabRiwayatStaf').classList.toggle('hidden', t !== 'riwayat');
+    if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru });
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
     { const ts = wrap.querySelector('#tabSekolah'); if (ts) { ts.classList.toggle('hidden', t !== 'sekolah'); if (t === 'sekolah') drawSekolah(); } }

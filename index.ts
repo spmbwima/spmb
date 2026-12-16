@@ -2,7 +2,7 @@
 // EDGE FUNCTION: login-sso-pdp  (project Supabase SPMB)
 // Masuk OTOMATIS ke SPMB dari PDP untuk empat peran:
 //   - as = "siswa" : akun siswa PDP        -> Portal Siswa
-//   - as = "guru"  : akun guru PDP         -> Portal Guru (lihat pendaftar, input calon siswa,
+//   - as = "guru"  : akun guru/staf PDP    -> Portal Guru (lihat pendaftar, input calon siswa,
 //                    edit/hapus miliknya sendiri). Bila ia wali kelas (tahun ajaran aktif),
 //                    tiket membawa daftar kelas -> tab Target Siswa Kelas muncul.
 //   - as = "ks"    : akun Kepala Sekolah   -> Portal Kepala Sekolah (hanya lihat pendaftar)

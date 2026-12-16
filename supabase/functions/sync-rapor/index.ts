@@ -106,7 +106,7 @@ Deno.serve(async (req: Request) => {
     );
     // deno-lint-ignore no-explicit-any
     const guruRows: any[] = await fetchAll((f, t) =>
-      rapor.from("profiles").select("id,nama").eq("role", "guru").order("id").range(f, t)
+      rapor.from("profiles").select("id,nama").in("role", ["guru", "staf"]).order("id").range(f, t)
     );
     // wali kelas (opsional: kalau gagal, keterangan guru dikosongkan saja)
     const waliByGuru = new Map<string, string>();
