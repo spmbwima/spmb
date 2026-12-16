@@ -4104,14 +4104,13 @@ function renderTargetAdmin(container, opts = {}) {
     susunKelompok();
     const v = visible();
     info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '') + (v.some(adaDaftar) ? ` • ${v.filter(adaDaftar).length} kemungkinan sudah mendaftar` : '') + ringkasKj(v);
-    {   // Ringkasan di atas tabel (mengikuti filter/pencarian yang aktif). Target yang belum pernah dikunjungi ikut dihitung "Belum Ada Hasil".
+    {   // Ringkasan di atas tabel (mengikuti filter/pencarian yang aktif). Hanya status yang sudah ditetapkan yang dihitung; "Belum Ada Hasil" = status 'belum' yang dipilih.
       const n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
-      let blmKunjung = 0;
-      v.forEach(r => { const k = kj.get(String(r.id)); if (!k) blmKunjung++; n[(k && k.status) || 'belum']++; });
+      v.forEach(r => { const k = kj.get(String(r.id)); if (k && k.status) n[k.status]++; });
       const kartu = (judul, angka, cls, ket) => `<div class="rounded-xl p-3 text-center ${cls}"><p class="text-[11px] font-bold uppercase opacity-80">${judul}</p><p class="text-2xl font-extrabold leading-tight">${angka}</p>${ket ? `<p class="text-[10px] leading-snug opacity-80">${ket}</p>` : ''}</div>`;
       stats.innerHTML = kartu('Jumlah Target', v.length, 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300')
         + (kjAktif ? kartu('Fix', n.fix, KJ_STATUS.fix.cls) + kartu('Ragu', n.ragu, KJ_STATUS.ragu.cls) + kartu('Tidak Berminat', n.tidak_berminat, KJ_STATUS.tidak_berminat.cls)
-          + kartu('Belum Ada Hasil', n.belum, KJ_STATUS.belum.cls, blmKunjung ? `termasuk ${blmKunjung} belum dikunjungi` : '') : '');
+          + kartu('Belum Ada Hasil', n.belum, KJ_STATUS.belum.cls) : '');
     }
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
     if (kelompok) { body.innerHTML = kartuKelompok(v); pasangHapus(body); return; }
