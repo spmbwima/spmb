@@ -662,7 +662,7 @@ function confirmAction({ title, message, okLabel = 'Ya, Lanjutkan', tone = 'prim
     ov.onclick = e => { if (e.target === ov) return done(false); const b = e.target.closest('button[data-r]'); if (b) done(b.dataset.r === '1'); };
     document.addEventListener('keydown', onKey);
     document.body.appendChild(ov);
-    ov.querySelector('button[data-r="1"]').focus();
+    ov.querySelector('button[data-r="1"]').focus({ preventScroll: true });
   });
 }
 
@@ -2000,10 +2000,10 @@ function renderWaGroupAdmin(container) {
 
 function viewAdmin() {
   if (sessionStorage.getItem('spmb_admin_auth') !== '1') return renderLogin('admin');
-  // Dua tab utama: Admin Utama (pengelolaan SPMB) dan Admin Keuangan (fee sponsor & data kunjungan target)
+  // Dua tab utama: Admin Utama (pengelolaan SPMB) dan Admin Keuangan (fee sponsor & reimburse kunjungan)
   const GROUPS = {
     utama: { l: 'Admin Utama', tabs: [{id:'form', l:'Form Builder'},{id:'data', l:'Data (CSV)'},{id:'guru_siswa', l:'Data Guru/Siswa'},{id:'target', l:'Target Siswa'},{id:'smp', l:'Data SMP'},{id:'kepsek', l:'Nomor WA Kepsek'},{id:'wagroup', l:'Grup WA Siswa Baru'},{id:'slideshow', l:'Slideshow'},{id:'settings', l:'Pengaturan'}] },
-    keuangan: { l: 'Admin Keuangan', tabs: [{id:'fee', l:'Fee Sponsor'},{id:'kunjungan', l:'Data Kunjungan Target'}] }
+    keuangan: { l: 'Admin Keuangan', tabs: [{id:'fee', l:'Fee Sponsor'},{id:'kunjungan', l:'Reimburse Kunjungan'}] }
   };
   const groupOf = id => Object.keys(GROUPS).find(g => GROUPS[g].tabs.some(t => t.id === id));
   const groupTab = { utama: 'form', keuangan: 'fee' };   // tab terakhir yang dibuka di tiap tab utama
@@ -4039,6 +4039,25 @@ function renderTargetAdmin(container, opts = {}) {
     if (ubah.has(String(k.id))) return `${badge}<div class="mt-1">${tombolStatus(k.status)}</div>${info}`;
     return `${badge}${info}<div class="mt-1 flex flex-wrap gap-1">${btnKunjungi('Kunjungi lagi')}<button type="button" data-kjubah="${esc(k.id)}" class="px-2 py-1 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-bold text-xs whitespace-nowrap">Ubah status</button></div>`;
   }
+  // Jaga posisi layar: draw() membangun ulang tabel, sehingga layar bisa melompat ke dasar tabel.
+  // Posisi gulir (halaman, kontainer, dan geser kanan-kiri tabel) dipulihkan, lalu baris target yang sedang
+  // dikerjakan dikembalikan ke tempat yang sama di layar.
+  function tetapDiLayar(tid, fn) {
+    const cari = () => wrap.querySelector(`[data-tid="${String(tid).replace(/["\\]/g, '\\$&')}"]`);
+    const sx = window.scrollX, sy = window.scrollY, sc = [];
+    for (let e = wrap.parentElement; e; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
+    const tb = wrap.querySelector('#tgBody'), tl = tb ? tb.scrollLeft : 0;
+    const a = cari(), top0 = a ? a.getBoundingClientRect().top : null;
+    fn();
+    const pulih = () => {
+      sc.forEach(([e, t, l]) => { e.scrollTop = t; e.scrollLeft = l; });
+      const nb = wrap.querySelector('#tgBody'); if (nb) nb.scrollLeft = tl;
+      window.scrollTo(sx, sy);
+      const n = cari();
+      if (n && top0 !== null) { const d = n.getBoundingClientRect().top - top0; if (d) window.scrollBy(0, d); }
+    };
+    pulih(); requestAnimationFrame(pulih);
+  }
   const kjKelas = r => { const k = kj.get(String(r.id)); return k && k.status ? 'kj-' + k.status : ''; };
   // Pesan dari aturan database (mis. status terkunci) ditampilkan apa adanya; selain itu pesan umum
   const kjGagal = (msg, err) => { if (err && /panitia/i.test(err.message || '') && !isDenied(err)) { console.error(err); toast(err.message, 'error'); } else rpcFail(msg, err); };
@@ -4056,12 +4075,12 @@ function renderTargetAdmin(container, opts = {}) {
         const k = await callRpc('spmb_target_kunjungi', { p_pass: passFn(), p_target_id: String(row.id) });
         const tid0 = String(row.id), arr0 = riw.get(tid0) || [];
         if (arr0[0] && !arr0[0].status) arr0[0] = { ...arr0[0], status: 'belum' };   // kunjungan sebelumnya tanpa hasil dicatat 'Belum Ada Hasil'
-        riw.set(tid0, [k, ...arr0]); kj.set(tid0, k); draw();
+        riw.set(tid0, [k, ...arr0]); kj.set(tid0, k); tetapDiLayar(tid0, draw);
         toast(`Kunjungan tercatat: ${k.akun_nama}, ${fmtKj(k.visited_at)}. Pilih hasilnya.`, 'success');
       } catch (err) { b.disabled = false; kjGagal('Gagal mencatat kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
     });
     body.querySelectorAll('[data-riw]').forEach(d => d.addEventListener('toggle', () => { if (d.open) riwBuka.add(d.dataset.riw); else riwBuka.delete(d.dataset.riw); }));
-    body.querySelectorAll('[data-kjubah]').forEach(b => b.onclick = () => { ubah.add(b.dataset.kjubah); draw(); });
+    body.querySelectorAll('[data-kjubah]').forEach(b => b.onclick = () => { ubah.add(b.dataset.kjubah); tetapDiLayar([...kj.keys()].find(t => String(kj.get(t).id) === b.dataset.kjubah), draw); });
     body.querySelectorAll('[data-kjs]').forEach(b => b.onclick = async () => {
       const tid = [...kj.keys()].find(t => String(kj.get(t).id) === b.dataset.kjs); if (!tid) return;
       const lama = kj.get(tid), baru = KJ_STATUS[b.dataset.st], row = rows.find(x => String(x.id) === tid);
@@ -4076,7 +4095,7 @@ function renderTargetAdmin(container, opts = {}) {
       b.disabled = true;
       try {
         const k = await callRpc('spmb_target_kunjungan_hasil', { p_pass: passFn(), p_id: b.dataset.kjs, p_status: b.dataset.st });
-        kj.set(tid, k); riw.set(tid, (riw.get(tid) || []).map(x => String(x.id) === String(k.id) ? k : x)); ubah.delete(String(k.id)); draw(); toast('Hasil kunjungan: ' + baru.l, 'success');
+        kj.set(tid, k); riw.set(tid, (riw.get(tid) || []).map(x => String(x.id) === String(k.id) ? k : x)); ubah.delete(String(k.id)); tetapDiLayar(tid, draw); toast('Hasil kunjungan: ' + baru.l, 'success');
       } catch (err) { b.disabled = false; kjGagal('Gagal menyimpan hasil kunjungan', err); }
     });
   }
@@ -4088,7 +4107,7 @@ function renderTargetAdmin(container, opts = {}) {
     return `<div class="space-y-3">${tampil.map(g => `
       <div class="rounded-2xl border border-amber-300 dark:border-amber-500/40 overflow-hidden">
         <p class="px-4 py-2 bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-sm font-bold">Kelompok ${g.no} • ${g.isi.length} input dari ${new Set(g.isi.map(r => r.siswa_id)).size} siswa</p>
-        ${g.isi.map((r, i) => `<div class="px-4 py-3 flex items-start justify-between gap-3 border-t border-slate-200 dark:border-slate-800 ${kjKelas(r)}">
+        ${g.isi.map((r, i) => `<div data-tid="${esc(r.id)}" class="px-4 py-3 flex items-start justify-between gap-3 border-t border-slate-200 dark:border-slate-800 ${kjKelas(r)}">
           <div class="min-w-0 break-words">
             <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] ${i === 0 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}">Input ke-${i + 1}${i === 0 ? ' (paling dulu)' : ''}</span></p>
             <p class="text-xs text-slate-600 dark:text-slate-300">${esc(r.sekolah)} • Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')}/RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
@@ -4136,7 +4155,7 @@ function renderTargetAdmin(container, opts = {}) {
       <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
         <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left tg-nama">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th>${kjAktif ? '<th class="px-3 py-2 text-left">Kunjungan</th>' : ''}${bolehHapus ? '<th class="px-3 py-2"></th>' : ''}
       </tr></thead>
-      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr class="${kjKelas(r)}">
+      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr data-tid="${esc(r.id)}" class="${kjKelas(r)}">
         <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold tg-nama">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
         <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
@@ -4320,16 +4339,7 @@ function renderRiwayatKunjungan(container, opts) {
 // Sumber: spmb_target_kunjungan_all (semua kunjungan + riwayat) dan spmb_target_all (data target). Lihat setup_target_kunjungan.sql.
 function renderKunjunganAdmin(container) {
   const WIB_MS = 7 * 3600 * 1000, DAY = 86400000;
-  const ST = { fix: 'Fix', ragu: 'Ragu', tidak_berminat: 'Tidak Berminat', belum: 'Belum Ada Hasil' };
-  const ST_CLS = {
-    fix: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
-    ragu: 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300',
-    tidak_berminat: 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300',
-    belum: 'bg-slate-200 dark:bg-slate-600/40 text-slate-700 dark:text-slate-200'
-  };
   const PERAN = { guru: 'Guru/Staf', panitia: 'Panitia', admin: 'Admin' };
-  const stKey = v => v.status || 'belum';   // kunjungan tanpa hasil dihitung "Belum Ada Hasil"
-  const badge = v => `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${ST_CLS[stKey(v)]}">${ST[stKey(v)]}</span>`;
   const wibMs = t => new Date(t).getTime() + WIB_MS;   // digeser ke WIB: getUTC* = jam WIB
   const startOfWeek = t => { const d = new Date(wibMs(t)); const dow = (d.getUTCDay() + 6) % 7; return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow); };
   const thisWeek = () => startOfWeek(Date.now());
@@ -4337,12 +4347,11 @@ function renderKunjunganAdmin(container) {
   const fmtHari = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'long' });
   const fmtHariTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
   const fmtJam = t => new Date(wibMs(t)).toLocaleTimeString('id-ID', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).replace('.', ':');
-  let weekStart = thisWeek(), mode = 'guru', semua = false, visits = [], tmap = new Map(), loaded = false;
+  let weekStart = thisWeek(), semua = false, visits = [], tmap = new Map(), loaded = false;
   let paid = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
   const pilih = new Set();   // baris reimburse yang dicentang
-  const buka = new Set();   // guru yang detailnya sedang dibuka
   const inWeek = v => { const m = wibMs(v.visited_at); return m >= weekStart && m < weekStart + 7 * DAY; };
-  const current = () => (mode !== 'minggu' && semua) ? visits : visits.filter(inWeek);
+  const current = () => semua ? visits : visits.filter(inWeek);
   const weekLabel = () => `${fmtTgl(weekStart)} – ${fmtTgl(weekStart + 6 * DAY)}`;
   const tinfo = v => tmap.get(String(v.target_id));
   const tnama = v => { const t = tinfo(v); return t ? t.nama : '(target dihapus)'; };
@@ -4351,19 +4360,15 @@ function renderKunjunganAdmin(container) {
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
-          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Data Kunjungan Target</h3>
-          <p class="text-xs text-slate-500 max-w-xl">Rekap kunjungan target siswa oleh guru/staf, panitia, dan admin. Minggu dihitung Senin–Minggu (WIB). Setiap kunjungan ulang tercatat sebagai kunjungan tersendiri. Tab Reimburse Transport: satu petugas dihitung satu reimburse per tanggal, berapa pun target yang dikunjungi pada tanggal itu.</p>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Reimburse Transport Kunjungan</h3>
+          <p class="text-xs text-slate-500 max-w-xl">Satu petugas dihitung satu reimburse per tanggal kunjungan (WIB), berapa pun target yang dikunjungi pada tanggal itu. Minggu dihitung Senin–Minggu. Admin Keuangan menandai reimburse yang sudah dibayarkan.</p>
         </div>
         <div class="flex gap-2">
           <button id="kjRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
           <button id="kjXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
         </div>
       </div>
-      <div class="flex flex-wrap gap-2 text-xs font-bold">
-        <button type="button" data-kmode="guru" class="px-3 py-2 rounded-xl">Per Guru/Staf</button>
-        <button type="button" data-kmode="minggu" class="px-3 py-2 rounded-xl">Per Minggu</button>
-        <button type="button" data-kmode="reimburse" class="px-3 py-2 rounded-xl">Reimburse Transport</button>
-      </div>
+      
       <div class="flex flex-wrap items-center gap-2">
         <div id="kjNav" class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <button id="kjPrev" type="button" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm" aria-label="Minggu sebelumnya">← Sebelumnya</button>
@@ -4380,62 +4385,6 @@ function renderKunjunganAdmin(container) {
 
   const th = (t, c) => `<th class="px-3 py-2 ${c || 'text-left'}">${t}</th>`;
   const headRow = cols => `<thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${cols}</tr></thead>`;
-  const dtl = v => `${esc(fmtHariTgl(wibMs(v.visited_at)))}, ${esc(fmtJam(v.visited_at))} WIB`;
-
-  function rekapGuru(list) {
-    const g = new Map();
-    list.forEach(v => {
-      const key = (v.akun_id || ('n:' + v.akun_nama)) + '|' + v.akun_peran;
-      if (!g.has(key)) g.set(key, { key, nama: v.akun_nama, peran: v.akun_peran, total: 0, targets: new Set(), fix: 0, ragu: 0, tidak_berminat: 0, belum: 0, list: [] });
-      const r = g.get(key); r.total++; r.targets.add(String(v.target_id)); r[stKey(v)]++; r.list.push(v);
-    });
-    return [...g.values()].sort((a, b) => b.total - a.total || String(a.nama).localeCompare(String(b.nama)));
-  }
-  const hitung = list => { const n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 }; list.forEach(v => n[stKey(v)]++); return n; };
-
-  function drawGuru(list) {
-    const rows = rekapGuru(list);
-    if (!rows.length) return '<p class="text-sm text-slate-500">Belum ada kunjungan pada periode ini.</p>';
-    const tot = { total: list.length, fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
-    rows.forEach(r => { tot.fix += r.fix; tot.ragu += r.ragu; tot.tidak_berminat += r.tidak_berminat; tot.belum += r.belum; });
-    const c = 'text-center';
-    return `<table class="grid-table text-sm min-w-full">
-      ${headRow(th('No', c) + th('Guru/Staf') + th('Peran') + th('Kunjungan', c) + th('Target Unik', c) + th('Fix', c) + th('Ragu', c) + th('Tidak Berminat', c) + th('Belum Ada Hasil', c) + th('', c))}
-      <tbody class="text-slate-800 dark:text-slate-100">${rows.map((r, i) => `
-        <tr>
-          <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran)}</td>
-          <td class="px-3 py-2 ${c} font-bold">${r.total}</td><td class="px-3 py-2 ${c}">${r.targets.size}</td>
-          <td class="px-3 py-2 ${c}">${r.fix}</td><td class="px-3 py-2 ${c}">${r.ragu}</td><td class="px-3 py-2 ${c}">${r.tidak_berminat}</td><td class="px-3 py-2 ${c}">${r.belum}</td>
-          <td class="px-3 py-2 ${c}"><button type="button" data-kbuka="${esc(r.key)}" class="px-2 py-1 bg-sky-100 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded-lg font-bold text-xs whitespace-nowrap">${buka.has(r.key) ? 'Tutup' : 'Detail'}</button></td>
-        </tr>
-        ${buka.has(r.key) ? `<tr><td></td><td colspan="9" class="px-3 py-2"><ol class="space-y-1 text-xs text-slate-700 dark:text-slate-200">${[...r.list].sort((a, b) => String(a.visited_at).localeCompare(String(b.visited_at))).map(v => `<li class="leading-snug">${dtl(v)} • <b>${esc(tnama(v))}</b>${tinfo(v) && tinfo(v).sekolah ? ' (' + esc(tinfo(v).sekolah) + ')' : ''} • ${badge(v)}</li>`).join('')}</ol></td></tr>` : ''}`).join('')}
-        <tr class="font-bold bg-slate-50 dark:bg-slate-800/60"><td class="px-3 py-2"></td><td class="px-3 py-2" colspan="2">Total</td><td class="px-3 py-2 ${c}">${tot.total}</td><td class="px-3 py-2 ${c}">${new Set(list.map(v => String(v.target_id))).size}</td><td class="px-3 py-2 ${c}">${tot.fix}</td><td class="px-3 py-2 ${c}">${tot.ragu}</td><td class="px-3 py-2 ${c}">${tot.tidak_berminat}</td><td class="px-3 py-2 ${c}">${tot.belum}</td><td></td></tr>
-      </tbody></table>`;
-  }
-
-  function drawMinggu(list) {
-    const hari = Array.from({ length: 7 }, (_, i) => weekStart + i * DAY);
-    const per = hari.map(h => list.filter(v => { const m = wibMs(v.visited_at); return m >= h && m < h + DAY; }));
-    const cards = `<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-4">${hari.map((h, i) => {
-      const n = hitung(per[i]);
-      return `<div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-center">
-        <p class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">${esc(fmtHariTgl(h))}</p>
-        <p class="text-2xl font-extrabold text-slate-900 dark:text-white">${per[i].length}</p>
-        <p class="text-[10px] leading-snug text-slate-500 dark:text-slate-400">Fix ${n.fix} • Ragu ${n.ragu}<br>TB ${n.tidak_berminat} • Belum ${n.belum}</p>
-      </div>`;
-    }).join('')}</div>`;
-    if (!list.length) return cards + '<p class="text-sm text-slate-500">Belum ada kunjungan pada minggu ini.</p>';
-    const sorted = [...list].sort((a, b) => String(a.visited_at).localeCompare(String(b.visited_at)));
-    const c = 'text-center';
-    return cards + `<table class="grid-table text-sm min-w-full">
-      ${headRow(th('No', c) + th('Hari, Tanggal') + th('Jam', c) + th('Petugas') + th('Peran') + th('Target') + th('Sekolah') + th('Desa') + th('Kecamatan') + th('Hasil'))}
-      <tbody class="text-slate-800 dark:text-slate-100">${sorted.map((v, i) => { const t = tinfo(v) || {}; return `<tr>
-        <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 whitespace-nowrap">${esc(fmtHariTgl(wibMs(v.visited_at)))}</td><td class="px-3 py-2 ${c} whitespace-nowrap">${esc(fmtJam(v.visited_at))}</td>
-        <td class="px-3 py-2 font-semibold">${esc(v.akun_nama)}</td><td class="px-3 py-2">${esc(PERAN[v.akun_peran] || v.akun_peran)}</td>
-        <td class="px-3 py-2 font-semibold">${esc(tnama(v))}</td><td class="px-3 py-2">${esc(t.sekolah || '-')}</td><td class="px-3 py-2">${esc(t.desa || '-')}</td><td class="px-3 py-2">${esc(t.kecamatan || '-')}</td>
-        <td class="px-3 py-2">${badge(v)}</td></tr>`; }).join('')}</tbody></table>`;
-  }
-
 
   // ----- Reimburse transport: 1 petugas + 1 tanggal (WIB) = 1 reimburse, berapa pun target yang dikunjungi -----
   const keyOf = v => v.akun_id ? String(v.akun_id).replace(/^rapor_[gp]_/, '') : 'n:' + v.akun_nama;
@@ -4522,23 +4471,17 @@ function renderKunjunganAdmin(container) {
   }
 
   function draw() {
-    wrap.querySelectorAll('[data-kmode]').forEach(b => {
-      const on = b.dataset.kmode === mode;
-      ['bg-indigo-500', 'text-white'].forEach(c => b.classList.toggle(c, on));
-      ['bg-slate-200', 'dark:bg-slate-700', 'text-slate-800', 'dark:text-slate-100'].forEach(c => b.classList.toggle(c, !on));
-    });
     const nav = wrap.querySelector('#kjNav'), allWrap = wrap.querySelector('#kjAllWrap'), body = wrap.querySelector('#kjBody'), info = wrap.querySelector('#kjInfo');
-    allWrap.classList.toggle('hidden', mode === 'minggu');
-    const pakaiMinggu = !(mode !== 'minggu' && semua);
+    const pakaiMinggu = !semua;
     nav.classList.toggle('hidden', !pakaiMinggu);
     wrap.querySelector('#kjLabel').textContent = weekLabel();
     wrap.querySelector('#kjNext').disabled = weekStart >= thisWeek();
     wrap.querySelector('#kjNow').classList.toggle('hidden', weekStart === thisWeek());
     if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
-    const list = current(), n = hitung(list);
-    info.textContent = `${pakaiMinggu ? 'Minggu ' + weekLabel() : 'Semua waktu'} • ${list.length} kunjungan • ${new Set(list.map(v => String(v.target_id))).size} target • ${new Set(list.map(v => (v.akun_id || v.akun_nama) + '|' + v.akun_peran)).size} petugas • Fix ${n.fix}, Ragu ${n.ragu}, Tidak Berminat ${n.tidak_berminat}, Belum Ada Hasil ${n.belum}`;
-    body.innerHTML = mode === 'guru' ? drawGuru(list) : mode === 'reimburse' ? drawReimburse(list) : drawMinggu(list);
-    if (mode === 'reimburse') {
+    const list = current();
+    info.textContent = `${pakaiMinggu ? 'Minggu ' + weekLabel() : 'Semua waktu'} • ${list.length} kunjungan • ${new Set(list.map(v => keyOf(v))).size} petugas • ${new Set(list.map(v => keyOf(v) + '|' + tglIso(v))).size} reimburse (petugas per tanggal)`;
+    body.innerHTML = drawReimburse(list);
+    {
       body.querySelectorAll('[data-kfilt]').forEach(b => b.onclick = () => { filterBayar = b.dataset.kfilt; draw(); });
       body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; setBayar([r], !r.bayar); });
       body.querySelectorAll('[data-kpilih]').forEach(b => b.onchange = () => { const r = rbRows[+b.dataset.kpilih]; if (b.checked) pilih.add(r.id); else pilih.delete(r.id); draw(); });
@@ -4548,7 +4491,6 @@ function renderKunjunganAdmin(container) {
       if (bp) { bp.disabled = !dipilih().some(r => !r.bayar); bp.onclick = () => setBayar(dipilih().filter(r => !r.bayar), true); }
       if (bb) { bb.disabled = !dipilih().some(r => r.bayar); bb.onclick = () => setBayar(dipilih().filter(r => r.bayar), false); }
     }
-    body.querySelectorAll('[data-kbuka]').forEach(b => b.onclick = () => { const k = b.dataset.kbuka; if (buka.has(k)) buka.delete(k); else buka.add(k); draw(); });
   }
 
   async function load() {
@@ -4571,7 +4513,6 @@ function renderKunjunganAdmin(container) {
     loaded = true; draw();
   }
 
-  wrap.querySelectorAll('[data-kmode]').forEach(b => b.onclick = () => { mode = b.dataset.kmode; draw(); });
   wrap.querySelector('#kjPrev').onclick = () => { weekStart -= 7 * DAY; draw(); };
   wrap.querySelector('#kjNext').onclick = () => { if (weekStart < thisWeek()) { weekStart += 7 * DAY; draw(); } };
   wrap.querySelector('#kjNow').onclick = () => { weekStart = thisWeek(); draw(); };
@@ -4579,27 +4520,13 @@ function renderKunjunganAdmin(container) {
   wrap.querySelector('#kjRefresh').onclick = load;
   wrap.querySelector('#kjXlsx').onclick = () => {
     const list = current();
-    if (!list.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
     const iso = new Date(weekStart).toISOString().slice(0, 10);
-    if (mode === 'reimburse') {
-      const rows = rekapReimburse(list).filter(r => filterBayar === 'sudah' ? r.bayar : filterBayar === 'belum' ? !r.bayar : true);
-      if (!rows.length) { toast('Tidak ada data reimburse untuk diunduh', 'error'); return; }
-      const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Target Dikunjungi', 'Status', 'Dibayar Pada']]
-        .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, r.names.join(', '), r.bayar ? 'Sudah Dibayar' : 'Belum Dibayar',
-          r.bayar ? new Date(wibMs(r.bayar.dibayar_at)).toISOString().replace('T', ' ').slice(0, 16) + ' WIB' : '']));
-      buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`);
-    } else if (mode === 'guru') {
-      const aoa = [['No', 'Guru/Staf', 'Peran', 'Jumlah Kunjungan', 'Target Unik', 'Fix', 'Ragu', 'Tidak Berminat', 'Belum Ada Hasil']]
-        .concat(rekapGuru(list).map((r, i) => [i + 1, r.nama, PERAN[r.peran] || r.peran, r.total, r.targets.size, r.fix, r.ragu, r.tidak_berminat, r.belum]));
-      buildAndDownloadXlsx(aoa, 'Kunjungan per Guru', `Kunjungan_Per_Guru_${semua ? 'Semua_Waktu' : iso}.xlsx`);
-    } else {
-      const aoa = [['No', 'Hari', 'Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Kecamatan', 'Diinput Oleh', 'Hasil']]
-        .concat([...list].sort((a, b) => String(a.visited_at).localeCompare(String(b.visited_at))).map((v, i) => {
-          const t = tinfo(v) || {}, ms = wibMs(v.visited_at);
-          return [i + 1, fmtHari(ms), new Date(ms).toISOString().slice(0, 10), fmtJam(v.visited_at), v.akun_nama, PERAN[v.akun_peran] || v.akun_peran, tnama(v), t.sekolah || '', t.desa || '', t.kecamatan || '', t.siswa_nama || '', ST[stKey(v)]];
-        }));
-      buildAndDownloadXlsx(aoa, 'Kunjungan per Minggu', `Kunjungan_Minggu_${iso}.xlsx`);
-    }
+    const rows = rekapReimburse(list).filter(r => filterBayar === 'sudah' ? r.bayar : filterBayar === 'belum' ? !r.bayar : true);
+    if (!rows.length) { toast('Tidak ada data reimburse untuk diunduh', 'error'); return; }
+    const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Target Dikunjungi', 'Status', 'Dibayar Pada']]
+      .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, r.names.join(', '), r.bayar ? 'Sudah Dibayar' : 'Belum Dibayar',
+        r.bayar ? new Date(wibMs(r.bayar.dibayar_at)).toISOString().replace('T', ' ').slice(0, 16) + ' WIB' : '']));
+    buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`);
   };
   container.replaceChildren(wrap);
   load();
