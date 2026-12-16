@@ -4317,9 +4317,11 @@ function renderKunjunganAdmin(container) {
   const fmtHariTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
   const fmtJam = t => new Date(wibMs(t)).toLocaleTimeString('id-ID', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).replace('.', ':');
   let weekStart = thisWeek(), mode = 'guru', semua = false, visits = [], tmap = new Map(), loaded = false;
+  let paid = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
+  const pilih = new Set();   // baris reimburse yang dicentang
   const buka = new Set();   // guru yang detailnya sedang dibuka
   const inWeek = v => { const m = wibMs(v.visited_at); return m >= weekStart && m < weekStart + 7 * DAY; };
-  const current = () => (mode === 'guru' && semua) ? visits : visits.filter(inWeek);
+  const current = () => (mode !== 'minggu' && semua) ? visits : visits.filter(inWeek);
   const weekLabel = () => `${fmtTgl(weekStart)} – ${fmtTgl(weekStart + 6 * DAY)}`;
   const tinfo = v => tmap.get(String(v.target_id));
   const tnama = v => { const t = tinfo(v); return t ? t.nama : '(target dihapus)'; };
@@ -4329,7 +4331,7 @@ function renderKunjunganAdmin(container) {
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Data Kunjungan Target</h3>
-          <p class="text-xs text-slate-500 max-w-xl">Rekap kunjungan target siswa oleh guru/staf, panitia, dan admin. Minggu dihitung Senin–Minggu (WIB). Setiap kunjungan ulang tercatat sebagai kunjungan tersendiri.</p>
+          <p class="text-xs text-slate-500 max-w-xl">Rekap kunjungan target siswa oleh guru/staf, panitia, dan admin. Minggu dihitung Senin–Minggu (WIB). Setiap kunjungan ulang tercatat sebagai kunjungan tersendiri. Tab Reimburse Transport: satu petugas dihitung satu reimburse per tanggal, berapa pun target yang dikunjungi pada tanggal itu.</p>
         </div>
         <div class="flex gap-2">
           <button id="kjRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
@@ -4339,6 +4341,7 @@ function renderKunjunganAdmin(container) {
       <div class="flex gap-2 text-xs font-bold">
         <button type="button" data-kmode="guru" class="px-3 py-2 rounded-xl">Per Guru/Staf</button>
         <button type="button" data-kmode="minggu" class="px-3 py-2 rounded-xl">Per Minggu</button>
+        <button type="button" data-kmode="reimburse" class="px-3 py-2 rounded-xl">Reimburse Transport</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <div id="kjNav" class="flex items-center gap-2">
@@ -4412,6 +4415,80 @@ function renderKunjunganAdmin(container) {
         <td class="px-3 py-2">${badge(v)}</td></tr>`; }).join('')}</tbody></table>`;
   }
 
+
+  // ----- Reimburse transport: 1 petugas + 1 tanggal (WIB) = 1 reimburse, berapa pun target yang dikunjungi -----
+  const keyOf = v => v.akun_id ? String(v.akun_id).replace(/^rapor_[gp]_/, '') : 'n:' + v.akun_nama;
+  const tglIso = v => new Date(wibMs(v.visited_at)).toISOString().slice(0, 10);
+  const isoMs = iso => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  function rekapReimburse(list) {
+    const m = new Map();
+    list.forEach(v => {
+      const key = keyOf(v), tgl = tglIso(v), id = key + '|' + tgl;
+      if (!m.has(id)) m.set(id, { id, key, tgl, nama: v.akun_nama, peran: v.akun_peran, jumlah: 0, targets: new Set(), names: [] });
+      const r = m.get(id); r.jumlah++;
+      const sid = String(v.target_id);
+      if (!r.targets.has(sid)) { r.targets.add(sid); r.names.push(tnama(v)); }
+    });
+    return [...m.values()].map(r => Object.assign(r, { bayar: paid.get(r.id) || null }))
+      .sort((a, b) => String(a.nama).localeCompare(String(b.nama)) || a.tgl.localeCompare(b.tgl));
+  }
+  const fmtBayar = t => `${esc(fmtHariTgl(wibMs(t)))}, ${esc(fmtJam(t))} WIB`;
+
+  function drawReimburse(list) {
+    const all = rekapReimburse(list);
+    rbRows = filterBayar === 'sudah' ? all.filter(r => r.bayar) : filterBayar === 'belum' ? all.filter(r => !r.bayar) : all;
+    const nSudah = all.filter(r => r.bayar).length, nBelum = all.length - nSudah;
+    const warn = reimbOk ? '' : '<p class="text-sm font-semibold text-rose-600 mb-3">Data reimburse belum bisa dimuat/disimpan. Jalankan setup_reimburse_kunjungan.sql di Supabase SQL Editor, lalu klik Muat Ulang.</p>';
+    const cards = `<div class="grid grid-cols-3 gap-2 mb-3">
+      <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-center"><p class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Total Reimburse</p><p class="text-2xl font-extrabold text-slate-900 dark:text-white">${all.length}</p></div>
+      <div class="rounded-xl border border-amber-300 dark:border-amber-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-amber-700 dark:text-amber-300">Belum Dibayar</p><p class="text-2xl font-extrabold text-amber-700 dark:text-amber-300">${nBelum}</p></div>
+      <div class="rounded-xl border border-emerald-300 dark:border-emerald-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Sudah Dibayar</p><p class="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">${nSudah}</p></div>
+    </div>`;
+    const filt = `<div class="flex flex-wrap items-center gap-2 mb-3 text-xs font-bold">
+      ${[['semua', 'Semua'], ['belum', 'Belum Dibayar'], ['sudah', 'Sudah Dibayar']].map(([k, l]) => `<button type="button" data-kfilt="${k}" class="px-3 py-2 rounded-xl ${filterBayar === k ? 'bg-indigo-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'}">${l}</button>`).join('')}
+      <span class="flex-1"></span>
+      <button type="button" id="kjBayarPilih" class="px-3 py-2 rounded-xl bg-emerald-500 text-white disabled:opacity-40">Tandai Dibayar (terpilih)</button>
+      <button type="button" id="kjBatalPilih" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 disabled:opacity-40">Batalkan (terpilih)</button>
+    </div>`;
+    // rekap per petugas
+    const per = new Map();
+    all.forEach(r => { if (!per.has(r.key)) per.set(r.key, { nama: r.nama, peran: r.peran, hari: 0, sudah: 0 }); const p = per.get(r.key); p.hari++; if (r.bayar) p.sudah++; });
+    const c = 'text-center';
+    const rekap = per.size ? `<table class="grid-table text-sm min-w-full mb-4">
+      ${headRow(th('Petugas') + th('Peran') + th('Hari Kunjungan', c) + th('Sudah Dibayar', c) + th('Belum Dibayar', c))}
+      <tbody class="text-slate-800 dark:text-slate-100">${[...per.values()].sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(p => `<tr><td class="px-3 py-2 font-semibold">${esc(p.nama)}</td><td class="px-3 py-2">${esc(PERAN[p.peran] || p.peran)}</td><td class="px-3 py-2 ${c}">${p.hari}</td><td class="px-3 py-2 ${c}">${p.sudah}</td><td class="px-3 py-2 ${c} font-bold">${p.hari - p.sudah}</td></tr>`).join('')}</tbody></table>` : '';
+    if (!all.length) return warn + cards + '<p class="text-sm text-slate-500">Belum ada kunjungan pada periode ini.</p>';
+    const semuaDipilih = rbRows.length && rbRows.every(r => pilih.has(r.id));
+    const detail = rbRows.length ? `<table class="grid-table text-sm min-w-full">
+      ${headRow(th(`<input type="checkbox" id="kjPilihSemua" ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Target Dikunjungi') + th('Status', c) + th('', c))}
+      <tbody class="text-slate-800 dark:text-slate-100">${rbRows.map((r, i) => `<tr>
+        <td class="px-3 py-2 ${c}"><input type="checkbox" data-kpilih="${i}" ${pilih.has(r.id) ? 'checked' : ''}></td>
+        <td class="px-3 py-2 ${c}">${i + 1}</td>
+        <td class="px-3 py-2 whitespace-nowrap">${esc(fmtHariTgl(isoMs(r.tgl)))}</td>
+        <td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran)}</td>
+        <td class="px-3 py-2 ${c}">${r.jumlah}</td>
+        <td class="px-3 py-2 text-xs">${r.names.map(esc).join(', ')}</td>
+        <td class="px-3 py-2 ${c}">${r.bayar
+          ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>`
+          : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</td>
+        <td class="px-3 py-2 ${c}"><button type="button" data-kbayar="${i}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button></td>
+      </tr>`).join('')}</tbody></table>` : '<p class="text-sm text-slate-500">Tidak ada data untuk filter ini.</p>';
+    return warn + cards + rekap + filt + detail;
+  }
+
+  async function setBayar(rows, dibayar) {
+    if (!rows.length) return;
+    const ket = rows.length === 1 ? `${rows[0].nama} (${rows[0].tgl})` : `${rows.length} reimburse terpilih`;
+    if (!confirm(`${dibayar ? 'Tandai SUDAH DIBAYAR' : 'Batalkan status dibayar'}: ${ket}?`)) return;
+    try {
+      await callRpc('spmb_reimburse_set', { p_pass: authPass('admin'), p_items: rows.map(r => ({ key: r.key, tanggal: r.tgl, nama: r.nama })), p_dibayar: dibayar, p_catatan: null });
+      const now = new Date().toISOString();
+      rows.forEach(r => { if (dibayar) paid.set(r.id, { dibayar_at: now }); else paid.delete(r.id); pilih.delete(r.id); });
+      toast(dibayar ? 'Reimburse ditandai sudah dibayar' : 'Status dibayar dibatalkan', 'success');
+      draw();
+    } catch (err) { rpcFail('Gagal menyimpan status reimburse. Pastikan setup_reimburse_kunjungan.sql sudah dijalankan dan Anda masuk sebagai Admin.', err); }
+  }
+
   function draw() {
     wrap.querySelectorAll('[data-kmode]').forEach(b => {
       const on = b.dataset.kmode === mode;
@@ -4419,8 +4496,8 @@ function renderKunjunganAdmin(container) {
       ['bg-slate-200', 'dark:bg-slate-700', 'text-slate-800', 'dark:text-slate-100'].forEach(c => b.classList.toggle(c, !on));
     });
     const nav = wrap.querySelector('#kjNav'), allWrap = wrap.querySelector('#kjAllWrap'), body = wrap.querySelector('#kjBody'), info = wrap.querySelector('#kjInfo');
-    allWrap.classList.toggle('hidden', mode !== 'guru');
-    const pakaiMinggu = !(mode === 'guru' && semua);
+    allWrap.classList.toggle('hidden', mode === 'minggu');
+    const pakaiMinggu = !(mode !== 'minggu' && semua);
     nav.classList.toggle('hidden', !pakaiMinggu);
     wrap.querySelector('#kjLabel').textContent = weekLabel();
     wrap.querySelector('#kjNext').disabled = weekStart >= thisWeek();
@@ -4428,7 +4505,18 @@ function renderKunjunganAdmin(container) {
     if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
     const list = current(), n = hitung(list);
     info.textContent = `${pakaiMinggu ? 'Minggu ' + weekLabel() : 'Semua waktu'} • ${list.length} kunjungan • ${new Set(list.map(v => String(v.target_id))).size} target • ${new Set(list.map(v => (v.akun_id || v.akun_nama) + '|' + v.akun_peran)).size} petugas • Fix ${n.fix}, Ragu ${n.ragu}, Tidak Berminat ${n.tidak_berminat}, Belum Ada Hasil ${n.belum}`;
-    body.innerHTML = mode === 'guru' ? drawGuru(list) : drawMinggu(list);
+    body.innerHTML = mode === 'guru' ? drawGuru(list) : mode === 'reimburse' ? drawReimburse(list) : drawMinggu(list);
+    if (mode === 'reimburse') {
+      body.querySelectorAll('[data-kfilt]').forEach(b => b.onclick = () => { filterBayar = b.dataset.kfilt; draw(); });
+      body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; setBayar([r], !r.bayar); });
+      body.querySelectorAll('[data-kpilih]').forEach(b => b.onchange = () => { const r = rbRows[+b.dataset.kpilih]; if (b.checked) pilih.add(r.id); else pilih.delete(r.id); draw(); });
+      const ps = body.querySelector('#kjPilihSemua');
+      if (ps) ps.onchange = () => { rbRows.forEach(r => { if (ps.checked) pilih.add(r.id); else pilih.delete(r.id); }); draw(); };
+      const dipilih = () => rbRows.filter(r => pilih.has(r.id));
+      const bp = body.querySelector('#kjBayarPilih'), bb = body.querySelector('#kjBatalPilih');
+      if (bp) { bp.disabled = !dipilih().some(r => !r.bayar); bp.onclick = () => setBayar(dipilih().filter(r => !r.bayar), true); }
+      if (bb) { bb.disabled = !dipilih().some(r => r.bayar); bb.onclick = () => setBayar(dipilih().filter(r => r.bayar), false); }
+    }
     body.querySelectorAll('[data-kbuka]').forEach(b => b.onclick = () => { const k = b.dataset.kbuka; if (buka.has(k)) buka.delete(k); else buka.add(k); draw(); });
   }
 
@@ -4442,6 +4530,13 @@ function renderKunjunganAdmin(container) {
       tmap = new Map((Array.isArray(t) ? t : []).map(r => [String(r.id), r]));
       visits = Array.isArray(k) ? k : [];
     } catch (err) { tmap = new Map(); visits = []; rpcFail('Gagal memuat data kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
+    // Status reimburse (hanya Admin; gagal dimuat tidak menghalangi data kunjungan)
+    try {
+      const rb = await callRpc('spmb_reimburse_list', { p_pass: authPass('admin') });
+      paid = new Map((Array.isArray(rb) ? rb : []).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), r]));
+      reimbOk = true;
+    } catch (err) { console.error(err); paid = new Map(); reimbOk = false; }
+    pilih.clear();
     loaded = true; draw();
   }
 
@@ -4455,7 +4550,14 @@ function renderKunjunganAdmin(container) {
     const list = current();
     if (!list.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
     const iso = new Date(weekStart).toISOString().slice(0, 10);
-    if (mode === 'guru') {
+    if (mode === 'reimburse') {
+      const rows = rekapReimburse(list).filter(r => filterBayar === 'sudah' ? r.bayar : filterBayar === 'belum' ? !r.bayar : true);
+      if (!rows.length) { toast('Tidak ada data reimburse untuk diunduh', 'error'); return; }
+      const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Target Dikunjungi', 'Status', 'Dibayar Pada']]
+        .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, r.names.join(', '), r.bayar ? 'Sudah Dibayar' : 'Belum Dibayar',
+          r.bayar ? new Date(wibMs(r.bayar.dibayar_at)).toISOString().replace('T', ' ').slice(0, 16) + ' WIB' : '']));
+      buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`);
+    } else if (mode === 'guru') {
       const aoa = [['No', 'Guru/Staf', 'Peran', 'Jumlah Kunjungan', 'Target Unik', 'Fix', 'Ragu', 'Tidak Berminat', 'Belum Ada Hasil']]
         .concat(rekapGuru(list).map((r, i) => [i + 1, r.nama, PERAN[r.peran] || r.peran, r.total, r.targets.size, r.fix, r.ragu, r.tidak_berminat, r.belum]));
       buildAndDownloadXlsx(aoa, 'Kunjungan per Guru', `Kunjungan_Per_Guru_${semua ? 'Semua_Waktu' : iso}.xlsx`);
