@@ -1,12 +1,14 @@
 -- =========================================================
 -- KUNJUNGAN TARGET SISWA (tombol Kunjungi -> Fix / Ragu / Tidak Berminat)
 -- Prasyarat: setup_portal_siswa.sql, setup_keamanan.sql, setup_panitia_sso.sql,
---            setup_target_mirip.sql sudah dijalankan.
+--            setup_target_mirip.sql, setup_guru_ks.sql sudah dijalankan.
 -- Jalankan SEKALI di Supabase SPMB > SQL Editor. Aman dijalankan ulang.
 --
 -- Alur: panitia/admin menekan "Kunjungi" di daftar Target Siswa -> konfirmasi
 -- -> database mencatat akun, waktu (jam), tanggal, dan hari -> panitia memilih
 -- hasil: Fix / Ragu / Tidak Berminat.
+-- Dipakai Panel Panitia, Panel Admin, dan Portal Guru/Staf (tab "Daftar Target",
+-- semua kelas, tanpa tombol Hapus).
 -- Akun dicatat di SERVER (bukan dari browser):
 --   - masuk lewat PDP (tiket SSO)  -> nama guru/staf akun PDP
 --   - masuk dengan sandi admin     -> "Admin"
@@ -30,6 +32,7 @@ alter table public.spmb_target_kunjungan enable row level security;   -- tanpa p
 revoke all on public.spmb_target_kunjungan from anon, authenticated;
 
 -- ---------- Siapa yang sedang masuk (internal) ----------
+-- Diterima: sandi panitia/admin, tiket PDP panitia, atau tiket PDP guru/staf (Portal Guru).
 create or replace function public.spmb_kunjungan_akun(p_pass text)
 returns jsonb
 language plpgsql security definer
@@ -37,17 +40,42 @@ set search_path = public, extensions
 as $$
 declare c jsonb; adm boolean;
 begin
-  perform spmb_require('panitia', p_pass);   -- tolak bila tidak berwenang
   if left(coalesce(p_pass, ''), 4) = 'sso.' then
     c := spmb_sso_claims(p_pass, 'panitia');
-    return jsonb_build_object('id', c->>'id', 'nama', coalesce(nullif(trim(c->>'n'), ''), 'Panitia'), 'peran', 'panitia');
+    if c is not null then
+      return jsonb_build_object('id', c->>'id', 'nama', coalesce(nullif(trim(c->>'n'), ''), 'Panitia'), 'peran', 'panitia');
+    end if;
+    c := coalesce(spmb_sso_claims(p_pass, 'guru'), spmb_sso_claims(p_pass, 'wali'));
+    if c is null then
+      perform pg_sleep(0.5);
+      raise exception 'Tidak berwenang (tiket tidak valid)' using errcode = '42501';
+    end if;
+    return jsonb_build_object('id', c->>'id', 'nama', coalesce(nullif(trim(c->>'n'), ''), 'Guru'), 'peran', 'guru');
   end if;
+  perform spmb_require('panitia', p_pass);   -- tolak bila sandi salah
   select exists (select 1 from spmb_auth where role = 'admin'
                  and pass_hash = crypt(coalesce(p_pass, ''), pass_hash)) into adm;
   if adm then return jsonb_build_object('id', null, 'nama', 'Admin', 'peran', 'admin'); end if;
   return jsonb_build_object('id', null, 'nama', 'Panitia', 'peran', 'panitia');
 end $$;
 revoke all on function public.spmb_kunjungan_akun(text) from public, anon, authenticated;
+
+-- ---------- Portal Guru/Staf: SEMUA target (semua kelas), hanya baca ----------
+-- Berbeda dengan spmb_target_wali yang hanya mengembalikan target dari kelas yang diampu.
+create or replace function public.spmb_target_semua_guru(p_pass text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare c jsonb;
+begin
+  c := spmb_sso_claims(p_pass, 'guru');
+  if c is null then
+    perform pg_sleep(0.5);
+    raise exception 'Tidak berwenang (tiket tidak valid)' using errcode = '42501';
+  end if;
+  return spmb_target_plus(array(select id from spmb_target));
+end $$;
 
 -- ---------- Catat kunjungan ----------
 create or replace function public.spmb_target_kunjungi(p_pass text, p_target_id text)
@@ -91,7 +119,7 @@ language plpgsql security definer
 set search_path = public, extensions
 as $$
 begin
-  perform spmb_require('panitia', p_pass);
+  perform spmb_kunjungan_akun(p_pass);
   return (select coalesce(jsonb_agg(to_jsonb(k) order by k.visited_at desc), '[]'::jsonb)
           from spmb_target_kunjungan k);
 end $$;
@@ -103,7 +131,8 @@ begin
   foreach f in array array[
     'spmb_target_kunjungi(text,text)',
     'spmb_target_kunjungan_hasil(text,text,text)',
-    'spmb_target_kunjungan_all(text)'
+    'spmb_target_kunjungan_all(text)',
+    'spmb_target_semua_guru(text)'
   ] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to anon, authenticated, service_role', f);

@@ -3870,8 +3870,12 @@ function viewMurid() {
 }
 
 // ===== Panitia / Admin: daftar Target Siswa =====
-function renderTargetAdmin(container) {
+// opts (opsional): { pass: () => sandi/tiket, listFn: 'nama_rpc', tanpaHapus: true }
+// Bawaan = Panel Panitia/Admin. Portal Guru/Staf memakai tiket PDP, fungsi spmb_target_semua_guru, tanpa tombol Hapus.
+function renderTargetAdmin(container, opts = {}) {
+  const passFn = opts.pass || (() => authPass('panitia')), listFn = opts.listFn || 'spmb_target_all', bolehHapus = !opts.tanpaHapus;
   let rows = [], query = '', loaded = false, miripSaja = false, daftarSaja = false, kelompok = false, grup = new Map();
+  let kj = new Map(), kjAktif = false;   // kunjungan terakhir tiap target (lihat setup_target_kunjungan.sql)
   const isAdmin = currentRole === 'admin';
   const FILTER = FILTER_TARGET, pilih = {};
   const cocok = (r, ids) => cocokFilter(pilih, r, ids);
@@ -3922,6 +3926,12 @@ function renderTargetAdmin(container) {
     return ` • ${[...jml.values()].filter(n => n >= min).length} dari ${jml.size} siswa mencapai minimal ${min}`;
   }
   const isiFilter = () => isiFilterTarget(wrap, rows, pilih);
+  function ringkasKj(v) {
+    if (!kjAktif) return '';
+    const n = { total: 0, fix: 0, ragu: 0, tidak_berminat: 0 };
+    v.forEach(r => { const k = kj.get(String(r.id)); if (k) { n.total++; if (k.status) n[k.status]++; } });
+    return n.total ? ` • ${n.total} sudah dikunjungi (Fix ${n.fix}, Ragu ${n.ragu}, Tidak Berminat ${n.tidak_berminat})` : '';
+  }
   // Gabungkan input yang saling mirip, termasuk berantai (Rizki ~ Rizki Amar ~ Amar). Nomor urut dari input terlama.
   function susunKelompok() {
     const induk = new Map(rows.map(r => [String(r.id), String(r.id)]));
@@ -3934,7 +3944,54 @@ function renderTargetAdmin(container) {
     grup = new Map();
     [...g.values()].filter(a => a.length > 1).forEach((a, n) => { const g = { no: n + 1, isi: a }; a.forEach(r => grup.set(String(r.id), g)); });
   }
-  const tombolHapus = r => `<button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>`;
+  // ----- Kunjungan: Kunjungi -> konfirmasi -> tercatat (akun, jam, tanggal, hari) -> Fix / Ragu / Tidak Berminat -----
+  const KJ_STATUS = {
+    fix: { l: 'Fix', cls: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300', btn: 'bg-emerald-500 hover:bg-emerald-600 text-white' },
+    ragu: { l: 'Ragu', cls: 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300', btn: 'bg-amber-500 hover:bg-amber-600 text-white' },
+    tidak_berminat: { l: 'Tidak Berminat', cls: 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300', btn: 'bg-rose-500 hover:bg-rose-600 text-white' }
+  };
+  const WIB = { timeZone: 'Asia/Jakarta' };
+  const fmtKj = t => {
+    if (!t) return '';
+    const d = new Date(t);
+    const tgl = d.toLocaleDateString('id-ID', { ...WIB, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const jam = d.toLocaleTimeString('id-ID', { ...WIB, hour: '2-digit', minute: '2-digit' }).replace('.', ':');
+    return `${tgl}, pukul ${jam} WIB`;
+  };
+  const kjTeks = r => { const k = kj.get(String(r.id)); return k ? [k.status ? KJ_STATUS[k.status].l : 'Dikunjungi (belum ada hasil)', k.akun_nama, fmtKj(k.visited_at)] : ['', '', '']; };
+  function kjHtml(r) {
+    if (!kjAktif) return '';
+    const k = kj.get(String(r.id));
+    const btnKunjungi = label => `<button type="button" data-kj="${esc(r.id)}" class="px-2 py-1 bg-sky-100 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded-lg font-bold text-xs whitespace-nowrap">${label}</button>`;
+    if (!k) return btnKunjungi('Kunjungi');
+    const info = `<p class="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">Dikunjungi <b>${esc(k.akun_nama)}</b><br>${esc(fmtKj(k.visited_at))}</p>`;
+    if (!k.status) {
+      return `<div class="flex flex-wrap gap-1">${Object.entries(KJ_STATUS).map(([v, o]) => `<button type="button" data-kjs="${esc(k.id)}" data-st="${v}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${o.btn}">${o.l}</button>`).join('')}</div>${info}`;
+    }
+    return `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${KJ_STATUS[k.status].cls}">${KJ_STATUS[k.status].l}</span>${info}<div class="mt-1">${btnKunjungi('Kunjungi lagi')}</div>`;
+  }
+  function pasangKunjungan(body) {
+    body.querySelectorAll('[data-kj]').forEach(b => b.onclick = async () => {
+      const row = rows.find(x => String(x.id) === b.dataset.kj); if (!row) return;
+      const ok = await confirmAction({ title: 'Kunjungi target?', message: `Apakah Anda akan mengunjungi <b>${esc(row.nama)}</b>${row.sekolah ? ' (' + esc(row.sekolah) + ')' : ''}?`, okLabel: 'Ya, Kunjungi', tone: 'success' });
+      if (!ok) return;
+      b.disabled = true;
+      try {
+        const k = await callRpc('spmb_target_kunjungi', { p_pass: passFn(), p_target_id: String(row.id) });
+        kj.set(String(row.id), k); draw();
+        toast(`Kunjungan tercatat: ${k.akun_nama}, ${fmtKj(k.visited_at)}. Pilih hasilnya.`, 'success');
+      } catch (err) { b.disabled = false; rpcFail('Gagal mencatat kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
+    });
+    body.querySelectorAll('[data-kjs]').forEach(b => b.onclick = async () => {
+      const tid = [...kj.keys()].find(t => String(kj.get(t).id) === b.dataset.kjs); if (!tid) return;
+      b.disabled = true;
+      try {
+        const k = await callRpc('spmb_target_kunjungan_hasil', { p_pass: passFn(), p_id: b.dataset.kjs, p_status: b.dataset.st });
+        kj.set(tid, k); draw(); toast('Hasil kunjungan: ' + KJ_STATUS[k.status].l, 'success');
+      } catch (err) { b.disabled = false; rpcFail('Gagal menyimpan hasil kunjungan', err); }
+    });
+  }
+  const tombolHapus = r => !bolehHapus ? '' : `<button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>`;
   // Kelompok tampil utuh bila salah satu anggotanya lolos filter
   function kartuKelompok(v) {
     const tampil = [...new Set(v.map(r => grup.get(String(r.id))).filter(Boolean))].sort((a, b) => a.no - b.no);
@@ -3947,11 +4004,13 @@ function renderTargetAdmin(container) {
             <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] ${i === 0 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}">Input ke-${i + 1}${i === 0 ? ' (paling dulu)' : ''}</span></p>
             <p class="text-xs text-slate-600 dark:text-slate-300">${esc(r.sekolah)} • Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')}/RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
             <p class="text-xs text-slate-500">Diinput <b>${esc(r.siswa_nama)}</b>${r.siswa_kelas ? ' (' + esc(r.siswa_kelas) + ')' : ''} • ${esc(waktuInput(r.created_at))}</p>
+            ${kjAktif ? `<div class="mt-2">${kjHtml(r)}</div>` : ''}
           </div>${tombolHapus(r)}
         </div>`).join('')}
       </div>`).join('')}</div>`;
   }
   function pasangHapus(body) {
+    pasangKunjungan(body);
     body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
       const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (diinput ${esc(row.siswa_nama)}) akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
@@ -3971,25 +4030,31 @@ function renderTargetAdmin(container) {
     isiFilter();
     susunKelompok();
     const v = visible();
-    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '') + (v.some(adaDaftar) ? ` • ${v.filter(adaDaftar).length} kemungkinan sudah mendaftar` : '');
+    info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '') + (v.some(adaDaftar) ? ` • ${v.filter(adaDaftar).length} kemungkinan sudah mendaftar` : '') + ringkasKj(v);
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
     if (kelompok) { body.innerHTML = kartuKelompok(v); pasangHapus(body); return; }
     body.innerHTML = `<table class="grid-table text-sm min-w-full">
       <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
-        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2"></th>
+        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th>${kjAktif ? '<th class="px-3 py-2 text-left">Kunjungan</th>' : ''}${bolehHapus ? '<th class="px-3 py-2"></th>' : ''}
       </tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr>
         <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
         <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
-        <td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>
+        ${kjAktif ? `<td class="px-3 py-2 min-w-[11rem]">${kjHtml(r)}</td>` : ''}
+        ${bolehHapus ? `<td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>` : ''}
       </tr>`).join('')}</tbody></table>`;
     pasangHapus(body);
   }
   async function load() {
     loaded = false; draw();
-    try { const d = await callRpc('spmb_target_all', { p_pass: authPass('panitia') }); rows = Array.isArray(d) ? d : []; }
+    try { const d = await callRpc(listFn, { p_pass: passFn() }); rows = Array.isArray(d) ? d : []; }
     catch (err) { rows = []; rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); }
+    try {   // kunjungan terbaru tiap target; bila SQL belum dijalankan, daftar tetap tampil tanpa tombol Kunjungi
+      const d = await callRpc('spmb_target_kunjungan_all', { p_pass: passFn() });
+      kj = new Map(); (Array.isArray(d) ? d : []).forEach(k => { if (!kj.has(String(k.target_id))) kj.set(String(k.target_id), k); });
+      kjAktif = true;
+    } catch (err) { console.error(err); kj = new Map(); kjAktif = false; toast('Tombol Kunjungi belum aktif. Jalankan setup_target_kunjungan.sql di Supabase.', 'error'); }
     loaded = true; draw();
   }
   wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
@@ -4024,8 +4089,8 @@ function renderTargetAdmin(container) {
       v = [...t].sort((a, b) => a.no - b.no).flatMap(g => g.isi);
     }
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke', 'Kemungkinan Sudah Mendaftar']]
-      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '', daftarTeks(r)]));
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke', 'Kemungkinan Sudah Mendaftar', 'Status Kunjungan', 'Dikunjungi Oleh', 'Waktu Kunjungan']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '', daftarTeks(r), ...kjTeks(r)]));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
   };
   container.replaceChildren(wrap);
@@ -4287,12 +4352,12 @@ function viewStaf(kind) {
   const kelasList = (isGuru && Array.isArray(me.kelas)) ? me.kelas : [];
   const schema = DB.getSchema();
   const tone = isGuru ? 'teal' : 'indigo';
-  let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false;
+  let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false, daftarBuilt = false;
   let yearFilter = String(DB.getSettings().year || 'ALL');
   const sFilterState = {};
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
   const stabs = isGuru
-    ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
+    ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'daftarTarget', l: 'Daftar Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
     : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
@@ -4351,6 +4416,7 @@ function viewStaf(kind) {
       </div>`}
       <div id="tabList"><div id="pContent" class="glass-panel rounded-3xl p-6 shadow-sm"></div></div>
       <div id="tabTarget" class="hidden"></div>
+      <div id="tabDaftarTarget" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
         <a href="${esc(buildPortalLink('panitia'))}" target="_blank" rel="noopener" class="font-bold underline">Panitia</a> •
         <a href="${esc(buildPortalLink('admin'))}" target="_blank" rel="noopener" class="font-bold underline">Admin</a></p>
@@ -4449,6 +4515,7 @@ function viewStaf(kind) {
     if (ext && !mine(ext)) { toast('Anda hanya bisa mengubah data yang Anda input sendiri.', 'error'); return; }
     wrap.querySelector('#tabList').classList.remove('hidden');
     wrap.querySelector('#tabTarget').classList.add('hidden');
+    wrap.querySelector('#tabDaftarTarget').classList.add('hidden');
     const box = el(`
       <div class="space-y-6">
         <div class="flex justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
@@ -4751,6 +4818,11 @@ function viewStaf(kind) {
     tabMem(kind, t);
     wrap.querySelector('#tabList').classList.toggle('hidden', t !== 'list');
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
+    wrap.querySelector('#tabDaftarTarget').classList.toggle('hidden', t !== 'daftarTarget');
+    if (t === 'daftarTarget' && isGuru && !daftarBuilt) {   // semua target (semua kelas) + tombol Kunjungi, hanya baca
+      daftarBuilt = true;
+      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true });
+    }
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
     { const ts = wrap.querySelector('#tabSekolah'); if (ts) { ts.classList.toggle('hidden', t !== 'sekolah'); if (t === 'sekolah') drawSekolah(); } }
