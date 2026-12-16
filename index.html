@@ -3911,7 +3911,7 @@ function viewMurid() {
 function renderTargetAdmin(container, opts = {}) {
   const passFn = opts.pass || (() => authPass('panitia')), listFn = opts.listFn || 'spmb_target_all', bolehHapus = !opts.tanpaHapus, kunci = !!opts.kunciHasil;
   const ubah = new Set();   // id kunjungan yang sedang diubah statusnya (panitia/admin)
-  let rows = [], query = '', loaded = false, miripSaja = false, daftarSaja = false, kelompok = false, grup = new Map();
+  let rows = [], query = '', loaded = false, miripSaja = false, daftarSaja = false, kjFilter = '', kelompok = false, grup = new Map();
   let kj = new Map(), riw = new Map(), kjAktif = false, riwBuka = new Set();   // riw = seluruh riwayat kunjungan tiap target (terbaru dulu)   // kunjungan terakhir tiap target (lihat setup_target_kunjungan.sql)
   const isAdmin = currentRole === 'admin';
   const FILTER = FILTER_TARGET, pilih = {};
@@ -3943,6 +3943,11 @@ function renderTargetAdmin(container, opts = {}) {
       <div class="flex flex-wrap gap-x-5 gap-y-1">
         <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgMirip" type="checkbox"> Hanya yang berpotensi sama</label>
         <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="tgDaftar" type="checkbox"> Hanya yang sudah mendaftar</label>
+        <label id="tgKjWrap" class="hidden flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">Status kunjungan
+          <select id="tgKj" class="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
+            <option value="">Semua</option><option value="belum_kunjung">Belum dikunjungi</option><option value="tanpa_hasil">Dikunjungi, hasil belum dipilih</option>
+            <option value="fix">Fix</option><option value="ragu">Ragu</option><option value="tidak_berminat">Tidak Berminat</option><option value="belum">Belum Ada Hasil</option>
+          </select></label>
       </div>
       <div class="flex gap-2 text-xs font-bold">
         <button type="button" data-mode="daftar" class="px-3 py-2 rounded-xl">Daftar</button>
@@ -3955,7 +3960,15 @@ function renderTargetAdmin(container, opts = {}) {
     </div>
   `);
   const hay = r => [r.nama, r.sekolah, r.desa, r.dusun, r.kecamatan, r.siswa_nama, r.siswa_kelas].join(' ').toLowerCase();
-  const visible = () => { const q = query.trim().toLowerCase(); return rows.filter(r => cocok(r, FILTER.map(f => f.id)) && (!miripSaja || adaMirip(r)) && (!daftarSaja || adaDaftar(r)) && (!q || hay(r).includes(q))); };
+  // Filter status kunjungan (memakai hasil kunjungan terbaru tiap target)
+  const cocokKj = r => {
+    if (!kjFilter || !kjAktif) return true;
+    const k = kj.get(String(r.id));
+    if (kjFilter === 'belum_kunjung') return !k;
+    if (kjFilter === 'tanpa_hasil') return !!k && !k.status;
+    return !!k && k.status === kjFilter;
+  };
+  const visible = () => { const q = query.trim().toLowerCase(); return rows.filter(r => cocok(r, FILTER.map(f => f.id)) && (!miripSaja || adaMirip(r)) && (!daftarSaja || adaDaftar(r)) && cocokKj(r) && (!q || hay(r).includes(q))); };
   function ringkasMin() {
     const min = targetMin(); if (!min) return '';
     const k = (n, c) => String(n || '').trim().toLowerCase() + '|' + String(c || '').trim().toLowerCase();
@@ -4098,6 +4111,7 @@ function renderTargetAdmin(container, opts = {}) {
       ['bg-slate-200', 'dark:bg-slate-700', 'text-slate-800', 'dark:text-slate-100'].forEach(c => b.classList.toggle(c, !on));
     });
     const body = wrap.querySelector('#tgBody'), info = wrap.querySelector('#tgInfo');
+    wrap.querySelector('#tgKjWrap').classList.toggle('hidden', !kjAktif);
     const stats = wrap.querySelector('#tgStats');
     if (!loaded) { info.textContent = ''; stats.innerHTML = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
     isiFilter();
@@ -4149,9 +4163,10 @@ function renderTargetAdmin(container, opts = {}) {
   });
   wrap.querySelector('#tgReset').onclick = () => {
     FILTER.forEach(f => delete pilih[f.id]);
-    query = ''; miripSaja = false; daftarSaja = false; wrap.querySelector('#tgQ').value = ''; wrap.querySelector('#tgMirip').checked = false; wrap.querySelector('#tgDaftar').checked = false;
+    query = ''; miripSaja = false; daftarSaja = false; kjFilter = ''; wrap.querySelector('#tgKj').value = ''; wrap.querySelector('#tgQ').value = ''; wrap.querySelector('#tgMirip').checked = false; wrap.querySelector('#tgDaftar').checked = false;
     draw();
   };
+  wrap.querySelector('#tgKj').onchange = e => { kjFilter = e.target.value; draw(); };
   wrap.querySelector('#tgMirip').onchange = e => { miripSaja = e.target.checked; draw(); };
   wrap.querySelector('#tgDaftar').onchange = e => { daftarSaja = e.target.checked; draw(); };
   const minF = wrap.querySelector('#tgMinF');
