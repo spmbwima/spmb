@@ -1308,10 +1308,10 @@ function viewPanitia() {
       </div>
 
       <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
+        <button data-ptab="target" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target</button>
         <button data-ptab="rekap" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekapitulasi</button>
         <button data-ptab="list" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Data Pendaftar</button>
         <button data-ptab="guru" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Rekap per Guru</button>
-        <button data-ptab="target" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Target Siswa</button>
         <button data-ptab="sekolah" class="ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">Jumlah per Sekolah</button>
       </div>
 
@@ -4613,7 +4613,7 @@ function viewWali(opts) {
 //   Kepala Sekolah : hanya lihat data calon siswa yang sudah terinput.
 //   Guru           : lihat daftar pendaftar, input calon siswa (form sama dengan panitia),
 //                    edit/hapus HANYA data yang ia input sendiri. (Dijaga juga di database.)
-//   Guru wali kelas: ditambah tab "Target Siswa Kelas" (sama dengan Portal Wali Kelas).
+//   Guru wali kelas: ditambah tab "Target Kelas" (sama dengan Portal Wali Kelas).
 // =====================================================================
 function ssoMe(k) { try { return JSON.parse(sessionStorage.getItem(`spmb_${k}_me`) || 'null'); } catch (e) { return null; } }
 function ssoPass(k) { return sessionStorage.getItem(`spmb_${k}_pw`) || ''; }
@@ -4629,9 +4629,9 @@ function viewStaf(kind) {
   let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false, daftarBuilt = false;
   let yearFilter = String(DB.getSettings().year || 'ALL');
   const sFilterState = {};
-  // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Data Pendaftar + Rekapitulasi (+ Target Siswa Kelas bila wali kelas)
+  // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
   const stabs = isGuru
-    ? [{ id: 'list', l: 'Data Pendaftar' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'daftarTarget', l: 'Daftar Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Siswa Kelas' }] : [])
+    ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
     : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
@@ -5119,7 +5119,7 @@ function viewStaf(kind) {
 
   drawYears();
   document.getElementById('app').replaceChildren(wrap);
-  if (stabs.length) { const sv = tabMem(kind); setTab(stabs.some(x => x.id === sv) ? sv : stabs[0].id); }
+  if (stabs.length) { const sv = tabMem(kind); setTab(stabs.some(x => x.id === sv) ? sv : (isGuru ? 'list' : 'rekap')); }
   load();
 }
 
