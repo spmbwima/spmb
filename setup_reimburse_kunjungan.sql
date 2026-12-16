@@ -1,6 +1,6 @@
 -- =========================================================
 -- REIMBURSE TRANSPORT KUNJUNGAN (Admin Keuangan > Data Kunjungan Target)
--- Prasyarat: setup_target_kunjungan.sql sudah dijalankan.
+-- Prasyarat: setup_target_kunjungan.sql dan setup_riwayat_kunjungan.sql sudah dijalankan.
 -- Jalankan SEKALI di Supabase SPMB > SQL Editor. Aman dijalankan ulang.
 --
 -- Konsep: reimburse dihitung PER PETUGAS PER TANGGAL (WIB).
@@ -74,5 +74,49 @@ begin
     execute format('grant execute on function public.%s to anon, authenticated, service_role', f);
   end loop;
 end $$;
+
+-- ---------- Riwayat Kunjungan (guru/panitia/kepala sekolah) ikut menampilkan status reimburse ----------
+-- Menggantikan spmb_riwayat_kunjungan dari setup_riwayat_kunjungan.sql dengan tambahan kolom
+-- reimburse_dibayar_at (kosong = belum dibayar). Hanya BACA; yang mengubah status tetap Admin Keuangan.
+-- Bila setup_riwayat_kunjungan.sql dijalankan ulang, jalankan file ini sekali lagi.
+create or replace function public.spmb_riwayat_kunjungan(p_pass text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare c jsonb; milik text;   -- milik null = tampilkan semua
+begin
+  if left(coalesce(p_pass, ''), 4) = 'sso.' then
+    if spmb_sso_claims(p_pass, 'panitia') is null and spmb_sso_claims(p_pass, 'ks') is null then
+      c := coalesce(spmb_sso_claims(p_pass, 'guru'), spmb_sso_claims(p_pass, 'wali'));
+      if c is null or coalesce(c->>'id', '') = '' then
+        perform pg_sleep(0.5);
+        raise exception 'Tidak berwenang (tiket tidak valid)' using errcode = '42501';
+      end if;
+      milik := regexp_replace(c->>'id', '^rapor_[gp]_', '');
+    end if;
+  else
+    perform spmb_require('panitia', p_pass);
+  end if;
+
+  return (
+    select coalesce(jsonb_agg(
+             to_jsonb(k) || jsonb_build_object(
+               'nama', to_jsonb(t)->>'nama', 'sekolah', to_jsonb(t)->>'sekolah',
+               'desa', to_jsonb(t)->>'desa', 'dusun', to_jsonb(t)->>'dusun',
+               'rt', to_jsonb(t)->>'rt', 'rw', to_jsonb(t)->>'rw',
+               'kecamatan', to_jsonb(t)->>'kecamatan',
+               'reimburse_dibayar_at', r.dibayar_at)
+             order by k.visited_at desc), '[]'::jsonb)
+    from spmb_target_kunjungan k
+    join spmb_target t on t.id = k.target_id
+    left join spmb_reimburse_kunjungan r
+      on r.petugas_key = coalesce(nullif(regexp_replace(coalesce(k.akun_id, ''), '^rapor_[gp]_', ''), ''), 'n:' || k.akun_nama)
+     and r.tanggal = (k.visited_at at time zone 'Asia/Jakarta')::date
+    where milik is null or regexp_replace(k.akun_id, '^rapor_[gp]_', '') = milik
+  );
+end $$;
+revoke all on function public.spmb_riwayat_kunjungan(text) from public;
+grant execute on function public.spmb_riwayat_kunjungan(text) to anon, authenticated, service_role;
 
 notify pgrst, 'reload schema';

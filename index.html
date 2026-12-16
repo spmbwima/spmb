@@ -4215,15 +4215,22 @@ function renderRiwayatKunjungan(container, opts) {
   const stKey = v => ST[v.status] ? v.status : 'belum';
   const orang = v => v.akun_nama + (semua ? ' (' + (PERAN[v.akun_peran] || v.akun_peran) + ')' : '');
   const alamat = v => [v.desa && 'Desa ' + v.desa, v.dusun && 'Dusun ' + v.dusun, (v.rt || v.rw) && `RT ${v.rt || '-'}/RW ${v.rw || '-'}`, v.kecamatan && 'Kec. ' + v.kecamatan].filter(Boolean).join(', ');
-  const inp = 'px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white';
-  let rows = [], loaded = false, gagal = false, q = '', st = '', petugas = '';
+  const inp = 'px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white w-full sm:w-auto';
+  let rows = [], loaded = false, gagal = false, q = '', st = '', petugas = '', rbf = '';
+  // Reimburse dihitung per petugas per tanggal (WIB); status diisi Admin Keuangan (lihat setup_reimburse_kunjungan.sql)
+  const adaRb = x => 'reimburse_dibayar_at' in x;
+  const rbKey = x => !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'sudah' : 'belum';
+  const hariKey = x => ((x.akun_id ? String(x.akun_id).replace(/^rapor_[gp]_/, '') : 'n:' + x.akun_nama)) + '|' + new Date(x.visited_at).toLocaleDateString('en-CA', WIB);
+  const rbBadge = x => !adaRb(x) ? '<span class="text-[11px] text-slate-400">-</span>' : x.reimburse_dibayar_at
+    ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${esc(new Date(x.reimburse_dibayar_at).toLocaleDateString('id-ID', { ...WIB, day: 'numeric', month: 'short', year: 'numeric' }))}</span>`
+    : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>';
 
   const wrap = el(`
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Riwayat Kunjungan</h3>
-          <p class="text-xs text-slate-500">${semua ? 'Semua kunjungan target siswa, terbaru di atas.' : 'Kunjungan target siswa yang Anda lakukan, terbaru di atas.'}</p>
+          <p class="text-xs text-slate-500">${semua ? 'Semua kunjungan target siswa, terbaru di atas.' : 'Kunjungan target siswa yang Anda lakukan, terbaru di atas.'} Status reimburse transport diisi Admin Keuangan; satu tanggal kunjungan dihitung satu reimburse.</p>
         </div>
         <div class="flex gap-2">
           <button data-r="muat" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
@@ -4234,6 +4241,7 @@ function renderRiwayatKunjungan(container, opts) {
         <input data-r="q" type="text" placeholder="Cari nama target, sekolah, atau desa..." class="${inp} w-full sm:w-80">
         ${semua ? `<select data-r="petugas" aria-label="Petugas" class="${inp}"></select>` : ''}
         <select data-r="st" aria-label="Hasil kunjungan" class="${inp}"><option value="">Semua hasil</option>${Object.entries(ST).map(([k, o]) => `<option value="${k}">${o[0]}</option>`).join('')}</select>
+        <select data-r="rb" aria-label="Status reimburse" class="${inp}"><option value="">Semua status reimburse</option><option value="belum">Reimburse belum dibayar</option><option value="sudah">Reimburse sudah dibayar</option></select>
       </div>
       <p data-r="info" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
       <div data-r="body" class="overflow-x-auto"></div>
@@ -4241,7 +4249,7 @@ function renderRiwayatKunjungan(container, opts) {
   const $ = k => wrap.querySelector(`[data-r="${k}"]`);
   const tampil = () => {
     const c = q.trim().toLowerCase();
-    return rows.filter(v => (!st || stKey(v) === st) && (!petugas || orang(v) === petugas) &&
+    return rows.filter(v => (!st || stKey(v) === st) && (!rbf || rbKey(v) === rbf) && (!petugas || orang(v) === petugas) &&
       (!c || [v.nama, v.sekolah, v.desa, v.dusun, v.kecamatan].join(' ').toLowerCase().includes(c)));
   };
 
@@ -4250,11 +4258,22 @@ function renderRiwayatKunjungan(container, opts) {
     if (!loaded || gagal) { info.textContent = ''; body.innerHTML = `<p class="text-sm text-slate-500">${gagal ? 'Riwayat belum bisa dimuat. Tekan Muat Ulang.' : 'Memuat...'}</p>`; return; }
     const v = tampil(), n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
     v.forEach(x => n[stKey(x)]++);
-    info.textContent = `${v.length} kunjungan • ${new Set(v.map(x => String(x.target_id))).size} target • ` + Object.entries(ST).map(([k, o]) => `${o[0]} ${n[k]}`).join(' • ');
+    const hr = new Map(); v.forEach(x => hr.set(hariKey(x), rbKey(x)));
+    info.textContent = `${v.length} kunjungan • ${new Set(v.map(x => String(x.target_id))).size} target • ` + Object.entries(ST).map(([k, o]) => `${o[0]} ${n[k]}`).join(' • ')
+      + (v.some(adaRb) ? ` • Reimburse ${hr.size} tanggal (${[...hr.values()].filter(z => z === 'sudah').length} sudah dibayar, ${[...hr.values()].filter(z => z === 'belum').length} belum)` : '');
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada kunjungan yang cocok dengan pencarian.' : 'Belum ada kunjungan. Kunjungan tercatat setelah tombol Kunjungi di daftar Target ditekan.'}</p>`; return; }
     const th = t => `<th class="px-3 py-2 text-left">${t}</th>`;
-    body.innerHTML = `<table class="grid-table text-sm min-w-full">
-      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No') + th('Waktu (WIB)') + (semua ? th('Petugas') : '') + th('Target') + th('Alamat') + th('Hasil')}</tr></thead>
+    const kartu = v.map((x, i) => `<div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 text-sm text-slate-800 dark:text-slate-100">
+        <p class="text-xs text-slate-500">#${i + 1} • ${esc(tgl(x.visited_at))}, ${esc(jam(x.visited_at))} WIB</p>
+        <div><p class="font-bold">${esc(x.nama || '-')}</p><p class="text-xs text-slate-500">${esc(x.sekolah || '-')}</p></div>
+        <p class="text-xs">${esc(alamat(x) || '-')}</p>
+        ${semua ? `<p class="text-xs"><span class="text-slate-500">Petugas:</span> <b>${esc(x.akun_nama)}</b> (${esc(PERAN[x.akun_peran] || x.akun_peran)})</p>` : ''}
+        <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
+          <div><p class="text-[10px] uppercase text-slate-500 mb-0.5">Hasil</p><span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${ST[stKey(x)][1]}">${ST[stKey(x)][0]}</span></div>
+          <div><p class="text-[10px] uppercase text-slate-500 mb-0.5">Reimburse</p>${rbBadge(x)}</div>
+        </div></div>`).join('');
+    body.innerHTML = `<div class="md:hidden space-y-3">${kartu}</div><div class="hidden md:block overflow-x-auto"><table class="grid-table text-sm min-w-full">
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No') + th('Waktu (WIB)') + (semua ? th('Petugas') : '') + th('Target') + th('Alamat') + th('Hasil') + th('Reimburse')}</tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${v.map((x, i) => `<tr>
         <td class="px-3 py-2">${i + 1}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(tgl(x.visited_at))}<br><span class="text-xs text-slate-500">${esc(jam(x.visited_at))}</span></td>
@@ -4262,7 +4281,8 @@ function renderRiwayatKunjungan(container, opts) {
         <td class="px-3 py-2"><b>${esc(x.nama || '-')}</b><br><span class="text-xs text-slate-500">${esc(x.sekolah || '-')}</span></td>
         <td class="px-3 py-2 min-w-[12rem]">${esc(alamat(x) || '-')}</td>
         <td class="px-3 py-2"><span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${ST[stKey(x)][1]}">${ST[stKey(x)][0]}</span></td>
-      </tr>`).join('')}</tbody></table>`;
+        <td class="px-3 py-2">${rbBadge(x)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
   }
 
   async function load() {
@@ -4282,13 +4302,14 @@ function renderRiwayatKunjungan(container, opts) {
 
   $('q').oninput = e => { q = e.target.value; draw(); };
   $('st').onchange = e => { st = e.target.value; draw(); };
+  $('rb').onchange = e => { rbf = e.target.value; draw(); };
   if (semua) $('petugas').onchange = e => { petugas = e.target.value; draw(); };
   $('muat').onclick = load;
   $('xls').onclick = () => {
     const v = tampil();
     if (!v.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Hari, Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Hasil']];
-    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0]]));
+    const aoa = [['No', 'Hari, Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Hasil', 'Reimburse']];
+    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0], !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'Sudah Dibayar' : 'Belum Dibayar']));
     buildAndDownloadXlsx(aoa, 'Riwayat Kunjungan', 'Riwayat_Kunjungan.xlsx');
   };
   container.replaceChildren(wrap);
@@ -4338,15 +4359,15 @@ function renderKunjunganAdmin(container) {
           <button id="kjXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
         </div>
       </div>
-      <div class="flex gap-2 text-xs font-bold">
+      <div class="flex flex-wrap gap-2 text-xs font-bold">
         <button type="button" data-kmode="guru" class="px-3 py-2 rounded-xl">Per Guru/Staf</button>
         <button type="button" data-kmode="minggu" class="px-3 py-2 rounded-xl">Per Minggu</button>
         <button type="button" data-kmode="reimburse" class="px-3 py-2 rounded-xl">Reimburse Transport</button>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div id="kjNav" class="flex items-center gap-2">
+        <div id="kjNav" class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <button id="kjPrev" type="button" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm" aria-label="Minggu sebelumnya">← Sebelumnya</button>
-          <span id="kjLabel" class="px-3 py-2 text-sm font-bold text-slate-900 dark:text-white text-center min-w-[14rem]"></span>
+          <span id="kjLabel" class="px-3 py-2 text-sm font-bold text-slate-900 dark:text-white text-center sm:min-w-[14rem]"></span>
           <button id="kjNext" type="button" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm disabled:opacity-40" aria-label="Minggu berikutnya">Berikutnya →</button>
           <button id="kjNow" type="button" class="px-3 py-2 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-bold text-xs">Minggu Ini</button>
         </div>
@@ -4446,7 +4467,7 @@ function renderKunjunganAdmin(container) {
     </div>`;
     const filt = `<div class="flex flex-wrap items-center gap-2 mb-3 text-xs font-bold">
       ${[['semua', 'Semua'], ['belum', 'Belum Dibayar'], ['sudah', 'Sudah Dibayar']].map(([k, l]) => `<button type="button" data-kfilt="${k}" class="px-3 py-2 rounded-xl ${filterBayar === k ? 'bg-indigo-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'}">${l}</button>`).join('')}
-      <span class="flex-1"></span>
+      <span class="hidden sm:block flex-1"></span>
       <button type="button" id="kjBayarPilih" class="px-3 py-2 rounded-xl bg-emerald-500 text-white disabled:opacity-40">Tandai Dibayar (terpilih)</button>
       <button type="button" id="kjBatalPilih" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 disabled:opacity-40">Batalkan (terpilih)</button>
     </div>`;
@@ -4459,8 +4480,19 @@ function renderKunjunganAdmin(container) {
       <tbody class="text-slate-800 dark:text-slate-100">${[...per.values()].sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(p => `<tr><td class="px-3 py-2 font-semibold">${esc(p.nama)}</td><td class="px-3 py-2">${esc(PERAN[p.peran] || p.peran)}</td><td class="px-3 py-2 ${c}">${p.hari}</td><td class="px-3 py-2 ${c}">${p.sudah}</td><td class="px-3 py-2 ${c} font-bold">${p.hari - p.sudah}</td></tr>`).join('')}</tbody></table>` : '';
     if (!all.length) return warn + cards + '<p class="text-sm text-slate-500">Belum ada kunjungan pada periode ini.</p>';
     const semuaDipilih = rbRows.length && rbRows.every(r => pilih.has(r.id));
-    const detail = rbRows.length ? `<table class="grid-table text-sm min-w-full">
-      ${headRow(th(`<input type="checkbox" id="kjPilihSemua" ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Target Dikunjungi') + th('Status', c) + th('', c))}
+    const kartu = rbRows.map((r, i) => `<div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 text-sm text-slate-800 dark:text-slate-100">
+        <div class="flex items-start gap-3">
+          <input type="checkbox" data-kpilih="${i}" ${pilih.has(r.id) ? 'checked' : ''} class="mt-1 w-5 h-5" aria-label="Pilih">
+          <div class="flex-1 min-w-0"><p class="font-bold">${esc(r.nama)} <span class="text-xs font-normal text-slate-500">(${esc(PERAN[r.peran] || r.peran)})</span></p>
+            <p class="text-xs text-slate-500">${esc(fmtHariTgl(isoMs(r.tgl)))} • ${r.jumlah} kunjungan</p></div>
+        </div>
+        <p class="text-xs">${r.names.map(esc).join(', ')}</p>
+        <div class="flex items-center justify-between gap-2">
+          <div>${r.bayar ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>` : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</div>
+          <button type="button" data-kbayar="${i}" class="px-3 py-2 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button>
+        </div></div>`).join('');
+    const detail = rbRows.length ? `<label class="md:hidden flex items-center gap-2 text-xs font-bold mb-2"><input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} class="w-5 h-5"> Pilih semua</label><div class="md:hidden space-y-3">${kartu}</div><div class="hidden md:block overflow-x-auto"><table class="grid-table text-sm min-w-full">
+      ${headRow(th(`<input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Target Dikunjungi') + th('Status', c) + th('', c))}
       <tbody class="text-slate-800 dark:text-slate-100">${rbRows.map((r, i) => `<tr>
         <td class="px-3 py-2 ${c}"><input type="checkbox" data-kpilih="${i}" ${pilih.has(r.id) ? 'checked' : ''}></td>
         <td class="px-3 py-2 ${c}">${i + 1}</td>
@@ -4472,7 +4504,7 @@ function renderKunjunganAdmin(container) {
           ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>`
           : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</td>
         <td class="px-3 py-2 ${c}"><button type="button" data-kbayar="${i}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button></td>
-      </tr>`).join('')}</tbody></table>` : '<p class="text-sm text-slate-500">Tidak ada data untuk filter ini.</p>';
+      </tr>`).join('')}</tbody></table></div>` : '<p class="text-sm text-slate-500">Tidak ada data untuk filter ini.</p>';
     return warn + cards + rekap + filt + detail;
   }
 
@@ -4510,8 +4542,7 @@ function renderKunjunganAdmin(container) {
       body.querySelectorAll('[data-kfilt]').forEach(b => b.onclick = () => { filterBayar = b.dataset.kfilt; draw(); });
       body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; setBayar([r], !r.bayar); });
       body.querySelectorAll('[data-kpilih]').forEach(b => b.onchange = () => { const r = rbRows[+b.dataset.kpilih]; if (b.checked) pilih.add(r.id); else pilih.delete(r.id); draw(); });
-      const ps = body.querySelector('#kjPilihSemua');
-      if (ps) ps.onchange = () => { rbRows.forEach(r => { if (ps.checked) pilih.add(r.id); else pilih.delete(r.id); }); draw(); };
+      body.querySelectorAll('[data-kpilihsemua]').forEach(ps => ps.onchange = () => { rbRows.forEach(r => { if (ps.checked) pilih.add(r.id); else pilih.delete(r.id); }); draw(); });
       const dipilih = () => rbRows.filter(r => pilih.has(r.id));
       const bp = body.querySelector('#kjBayarPilih'), bb = body.querySelector('#kjBatalPilih');
       if (bp) { bp.disabled = !dipilih().some(r => !r.bayar); bp.onclick = () => setBayar(dipilih().filter(r => !r.bayar), true); }
