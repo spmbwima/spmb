@@ -42,6 +42,19 @@
   .dark .grid-table th, .dark .grid-table td { border-color: #334155; }
   .dark .grid-table thead th { border-color: #475569; }
   .grid-table tbody tr:nth-child(even):not(.bg-rose-50) { background-color: rgba(148,163,184,.08); }
+  /* Tampilan HP: kolom Nama (Target Siswa) dibekukan agar tetap terlihat saat tabel digeser ke kanan */
+  @media (max-width: 767px) {
+    .grid-table .tg-nama { position: sticky; left: 0; z-index: 2; min-width: 7rem; max-width: 9.5rem; overflow-wrap: anywhere; background-color: #fff; box-shadow: inset -1px 0 0 #94a3b8, 2px 0 4px rgba(15,23,42,.12); }
+    .grid-table thead th.tg-nama { z-index: 3; background-color: #f1f5f9; }
+    .dark .grid-table .tg-nama { background-color: #0f172a; box-shadow: inset -1px 0 0 #475569, 2px 0 4px rgba(0,0,0,.45); }
+    .dark .grid-table thead th.tg-nama { background-color: #1e293b; }
+    /* warna selang-seling & warna hasil kunjungan dibuat sebagai lapisan di atas latar solid, agar isi yang digeser tidak tembus */
+    .grid-table tbody tr:nth-child(even) td.tg-nama { background-image: linear-gradient(rgba(148,163,184,.12), rgba(148,163,184,.12)); }
+    .grid-table tbody tr.kj-fix td.tg-nama { background-image: linear-gradient(rgba(16,185,129,.22), rgba(16,185,129,.22)); }
+    .grid-table tbody tr.kj-ragu td.tg-nama { background-image: linear-gradient(rgba(245,158,11,.24), rgba(245,158,11,.24)); }
+    .grid-table tbody tr.kj-tidak_berminat td.tg-nama { background-image: linear-gradient(rgba(244,63,94,.2), rgba(244,63,94,.2)); }
+    .grid-table tbody tr.kj-belum td.tg-nama { background-image: linear-gradient(rgba(100,116,139,.26), rgba(100,116,139,.26)); }
+  }
   /* Warna baris Target Siswa menurut hasil kunjungan */
   .grid-table tbody tr.kj-fix, .kj-fix { background-color: rgba(16,185,129,.18) !important; }
   .grid-table tbody tr.kj-ragu, .kj-ragu { background-color: rgba(245,158,11,.20) !important; }
@@ -3936,6 +3949,7 @@ function renderTargetAdmin(container, opts = {}) {
         <button type="button" data-mode="kelompok" class="px-3 py-2 rounded-xl">Kelompok Berpotensi Sama</button>
       </div>
       <input type="text" id="tgQ" placeholder="Cari nama, sekolah, desa, kecamatan, atau penginput..." class="w-full sm:w-96 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
+      <div id="tgStats" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
       <p id="tgInfo" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
       <div id="tgBody" class="overflow-x-auto"></div>
     </div>
@@ -4084,19 +4098,29 @@ function renderTargetAdmin(container, opts = {}) {
       ['bg-slate-200', 'dark:bg-slate-700', 'text-slate-800', 'dark:text-slate-100'].forEach(c => b.classList.toggle(c, !on));
     });
     const body = wrap.querySelector('#tgBody'), info = wrap.querySelector('#tgInfo');
-    if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    const stats = wrap.querySelector('#tgStats');
+    if (!loaded) { info.textContent = ''; stats.innerHTML = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
     isiFilter();
     susunKelompok();
     const v = visible();
     info.textContent = `${v.length} target dari ${new Set(v.map(r => r.siswa_id)).size} siswa` + (v.length !== rows.length ? ` (dari total ${rows.length} target)` : '') + ringkasMin() + (grup.size ? ` • ${new Set([...grup.values()].map(g => g.no)).size} kelompok berpotensi sama` : '') + (v.some(adaDaftar) ? ` • ${v.filter(adaDaftar).length} kemungkinan sudah mendaftar` : '') + ringkasKj(v);
+    {   // Ringkasan di atas tabel (mengikuti filter/pencarian yang aktif). Target yang belum pernah dikunjungi ikut dihitung "Belum Ada Hasil".
+      const n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
+      let blmKunjung = 0;
+      v.forEach(r => { const k = kj.get(String(r.id)); if (!k) blmKunjung++; n[(k && k.status) || 'belum']++; });
+      const kartu = (judul, angka, cls, ket) => `<div class="rounded-xl p-3 text-center ${cls}"><p class="text-[11px] font-bold uppercase opacity-80">${judul}</p><p class="text-2xl font-extrabold leading-tight">${angka}</p>${ket ? `<p class="text-[10px] leading-snug opacity-80">${ket}</p>` : ''}</div>`;
+      stats.innerHTML = kartu('Jumlah Target', v.length, 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300')
+        + (kjAktif ? kartu('Fix', n.fix, KJ_STATUS.fix.cls) + kartu('Ragu', n.ragu, KJ_STATUS.ragu.cls) + kartu('Tidak Berminat', n.tidak_berminat, KJ_STATUS.tidak_berminat.cls)
+          + kartu('Belum Ada Hasil', n.belum, KJ_STATUS.belum.cls, blmKunjung ? `termasuk ${blmKunjung} belum dikunjungi` : '') : '');
+    }
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
     if (kelompok) { body.innerHTML = kartuKelompok(v); pasangHapus(body); return; }
     body.innerHTML = `<table class="grid-table text-sm min-w-full">
       <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
-        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th>${kjAktif ? '<th class="px-3 py-2 text-left">Kunjungan</th>' : ''}${bolehHapus ? '<th class="px-3 py-2"></th>' : ''}
+        <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left tg-nama">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th>${kjAktif ? '<th class="px-3 py-2 text-left">Kunjungan</th>' : ''}${bolehHapus ? '<th class="px-3 py-2"></th>' : ''}
       </tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr class="${kjKelas(r)}">
-        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
+        <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold tg-nama">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
         <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
         ${kjAktif ? `<td class="px-3 py-2 min-w-[11rem]">${kjHtml(r)}</td>` : ''}
