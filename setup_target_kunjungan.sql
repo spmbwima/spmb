@@ -1,0 +1,113 @@
+-- =========================================================
+-- KUNJUNGAN TARGET SISWA (tombol Kunjungi -> Fix / Ragu / Tidak Berminat)
+-- Prasyarat: setup_portal_siswa.sql, setup_keamanan.sql, setup_panitia_sso.sql,
+--            setup_target_mirip.sql sudah dijalankan.
+-- Jalankan SEKALI di Supabase SPMB > SQL Editor. Aman dijalankan ulang.
+--
+-- Alur: panitia/admin menekan "Kunjungi" di daftar Target Siswa -> konfirmasi
+-- -> database mencatat akun, waktu (jam), tanggal, dan hari -> panitia memilih
+-- hasil: Fix / Ragu / Tidak Berminat.
+-- Akun dicatat di SERVER (bukan dari browser):
+--   - masuk lewat PDP (tiket SSO)  -> nama guru/staf akun PDP
+--   - masuk dengan sandi admin     -> "Admin"
+--   - masuk dengan sandi panitia   -> "Panitia"
+-- Satu target boleh dikunjungi berkali-kali; riwayat tersimpan, yang tampil
+-- adalah kunjungan terbaru. Hari/tanggal/jam ditampilkan WIB dari kolom visited_at.
+-- =========================================================
+
+create table if not exists public.spmb_target_kunjungan (
+  id          uuid primary key default gen_random_uuid(),
+  target_id   uuid not null references public.spmb_target(id) on delete cascade,
+  akun_id     text,                       -- id akun PDP (bila masuk lewat PDP)
+  akun_nama   text not null,
+  akun_peran  text not null,              -- 'panitia' | 'admin'
+  visited_at  timestamptz not null default now(),
+  status      text check (status in ('fix', 'ragu', 'tidak_berminat')),
+  status_at   timestamptz
+);
+create index if not exists spmb_target_kunjungan_target_idx on public.spmb_target_kunjungan (target_id, visited_at desc);
+alter table public.spmb_target_kunjungan enable row level security;   -- tanpa policy = tidak bisa diakses API publik
+revoke all on public.spmb_target_kunjungan from anon, authenticated;
+
+-- ---------- Siapa yang sedang masuk (internal) ----------
+create or replace function public.spmb_kunjungan_akun(p_pass text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare c jsonb; adm boolean;
+begin
+  perform spmb_require('panitia', p_pass);   -- tolak bila tidak berwenang
+  if left(coalesce(p_pass, ''), 4) = 'sso.' then
+    c := spmb_sso_claims(p_pass, 'panitia');
+    return jsonb_build_object('id', c->>'id', 'nama', coalesce(nullif(trim(c->>'n'), ''), 'Panitia'), 'peran', 'panitia');
+  end if;
+  select exists (select 1 from spmb_auth where role = 'admin'
+                 and pass_hash = crypt(coalesce(p_pass, ''), pass_hash)) into adm;
+  if adm then return jsonb_build_object('id', null, 'nama', 'Admin', 'peran', 'admin'); end if;
+  return jsonb_build_object('id', null, 'nama', 'Panitia', 'peran', 'panitia');
+end $$;
+revoke all on function public.spmb_kunjungan_akun(text) from public, anon, authenticated;
+
+-- ---------- Catat kunjungan ----------
+create or replace function public.spmb_target_kunjungi(p_pass text, p_target_id text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare a jsonb; r spmb_target_kunjungan;
+begin
+  a := spmb_kunjungan_akun(p_pass);
+  if not exists (select 1 from spmb_target where id::text = p_target_id) then
+    raise exception 'Target tidak ditemukan';
+  end if;
+  insert into spmb_target_kunjungan(target_id, akun_id, akun_nama, akun_peran)
+  values (p_target_id::uuid, a->>'id', left(a->>'nama', 150), a->>'peran')
+  returning * into r;
+  return to_jsonb(r);
+end $$;
+
+-- ---------- Simpan hasil: Fix / Ragu / Tidak Berminat ----------
+create or replace function public.spmb_target_kunjungan_hasil(p_pass text, p_id text, p_status text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare r spmb_target_kunjungan;
+begin
+  perform spmb_kunjungan_akun(p_pass);
+  if p_status not in ('fix', 'ragu', 'tidak_berminat') then raise exception 'Hasil kunjungan tidak valid'; end if;
+  update spmb_target_kunjungan set status = p_status, status_at = now()
+  where id::text = p_id
+  returning * into r;
+  if not found then raise exception 'Data kunjungan tidak ditemukan'; end if;
+  return to_jsonb(r);
+end $$;
+
+-- ---------- Semua kunjungan (terbaru dulu; riwayat ikut terkirim) ----------
+create or replace function public.spmb_target_kunjungan_all(p_pass text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+begin
+  perform spmb_require('panitia', p_pass);
+  return (select coalesce(jsonb_agg(to_jsonb(k) order by k.visited_at desc), '[]'::jsonb)
+          from spmb_target_kunjungan k);
+end $$;
+
+-- ---------- Hak eksekusi ----------
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'spmb_target_kunjungi(text,text)',
+    'spmb_target_kunjungan_hasil(text,text,text)',
+    'spmb_target_kunjungan_all(text)'
+  ] loop
+    execute format('revoke all on function public.%s from public', f);
+    execute format('grant execute on function public.%s to anon, authenticated, service_role', f);
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
