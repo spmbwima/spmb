@@ -13,8 +13,10 @@
 --   - masuk lewat PDP (tiket SSO)  -> nama guru/staf akun PDP
 --   - masuk dengan sandi admin     -> "Admin"
 --   - masuk dengan sandi panitia   -> "Panitia"
--- Satu target boleh dikunjungi berkali-kali; riwayat tersimpan, yang tampil
--- adalah kunjungan terbaru. Guru/staf: setelah status ditetapkan TERKUNCI (tidak bisa
+-- Satu target boleh dikunjungi berkali-kali; riwayat tersimpan (tiap kunjungan = 1 baris,
+-- tidak pernah ditimpa), yang tampil utama adalah kunjungan terbaru dan riwayat bisa dibuka.
+-- Bila kunjungan belum ada hasil (kosong / 'Belum Ada Hasil'), target boleh dikunjungi ulang
+-- oleh guru yang sama maupun guru lain; kunjungan lama tanpa hasil otomatis dicatat 'Belum Ada Hasil'. Guru/staf: setelah status ditetapkan TERKUNCI (tidak bisa
 -- diubah atau dikunjungi lagi); hanya panitia/admin yang bisa mengubahnya. Hari/tanggal/jam ditampilkan WIB dari kolom visited_at.
 -- =========================================================
 
@@ -103,6 +105,9 @@ begin
       raise exception 'Status target ini sudah ditetapkan dan tidak bisa diubah. Hubungi panitia jika ada perubahan.';
     end if;
   end if;
+  -- Kunjungan sebelumnya yang belum diberi hasil ditutup sebagai 'Belum Ada Hasil' (riwayat tetap utuh)
+  update spmb_target_kunjungan set status = 'belum', status_at = now()
+  where target_id::text = p_target_id and status is null;
   insert into spmb_target_kunjungan(target_id, akun_id, akun_nama, akun_peran)
   values (p_target_id::uuid, a->>'id', left(a->>'nama', 150), a->>'peran')
   returning * into r;
@@ -123,6 +128,10 @@ begin
   if p_status not in ('fix', 'ragu', 'tidak_berminat', 'belum') then raise exception 'Hasil kunjungan tidak valid'; end if;
   select * into cur from spmb_target_kunjungan where id::text = p_id;
   if not found then raise exception 'Data kunjungan tidak ditemukan'; end if;
+  -- Hasil hanya untuk kunjungan terbaru; kunjungan lama tetap sebagai riwayat
+  if exists (select 1 from spmb_target_kunjungan n where n.target_id = cur.target_id and n.visited_at > cur.visited_at) then
+    raise exception 'Kunjungan ini sudah punya kunjungan yang lebih baru. Muat ulang daftar target.';
+  end if;
   if cur.status is not null and cur.status <> 'belum' and a->>'peran' = 'guru' then
     raise exception 'Status sudah ditetapkan dan tidak bisa diubah. Hubungi panitia jika ada perubahan.';
   end if;

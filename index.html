@@ -1983,7 +1983,15 @@ function renderWaGroupAdmin(container) {
 
 function viewAdmin() {
   if (sessionStorage.getItem('spmb_admin_auth') !== '1') return renderLogin('admin');
-  let activeTab = 'form';
+  // Dua tab utama: Admin Utama (pengelolaan SPMB) dan Admin Keuangan (fee sponsor & data kunjungan target)
+  const GROUPS = {
+    utama: { l: 'Admin Utama', tabs: [{id:'form', l:'Form Builder'},{id:'data', l:'Data (CSV)'},{id:'guru_siswa', l:'Data Guru/Siswa'},{id:'target', l:'Target Siswa'},{id:'smp', l:'Data SMP'},{id:'kepsek', l:'Nomor WA Kepsek'},{id:'wagroup', l:'Grup WA Siswa Baru'},{id:'slideshow', l:'Slideshow'},{id:'settings', l:'Pengaturan'}] },
+    keuangan: { l: 'Admin Keuangan', tabs: [{id:'fee', l:'Fee Sponsor'},{id:'kunjungan', l:'Data Kunjungan Target'}] }
+  };
+  const groupOf = id => Object.keys(GROUPS).find(g => GROUPS[g].tabs.some(t => t.id === id));
+  const groupTab = { utama: 'form', keuangan: 'fee' };   // tab terakhir yang dibuka di tiap tab utama
+  let group = 'utama', activeTab = 'form';
+  { const sv = tabMem('admin'); if (sv && groupOf(sv)) { group = groupOf(sv); activeTab = sv; groupTab[group] = sv; } }
 
   const wrap = el(`
     <div class="space-y-6">
@@ -1991,21 +1999,27 @@ function viewAdmin() {
         <div><h2 class="font-display text-2xl font-bold text-slate-900 dark:text-white">Panel Admin</h2></div>
         <button id="outBtn" class="px-4 py-2 bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl font-bold text-sm">Keluar</button>
       </div>
-      <div class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
-        ${[{id:'form', l:'Form Builder'},{id:'data', l:'Data (CSV)'},{id:'guru_siswa', l:'Data Guru/Siswa'},{id:'target', l:'Target Siswa'},{id:'fee', l:'Rekap Fee Sponsor'},{id:'smp', l:'Data SMP'},{id:'kepsek', l:'Nomor WA Kepsek'},{id:'wagroup', l:'Grup WA Siswa Baru'},{id:'slideshow', l:'Slideshow'},{id:'settings', l:'Pengaturan'}].map(t => `
-          <button data-tab="${t.id}" class="tab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">${t.l}</button>
-        `).join('')}
+      <div class="flex gap-2">
+        ${Object.keys(GROUPS).map(g => `<button data-grp="${g}" class="grp-btn flex-1 sm:flex-none px-6 py-3 rounded-2xl font-bold text-sm sm:text-base transition-colors whitespace-nowrap">${GROUPS[g].l}</button>`).join('')}
       </div>
+      <div id="subTabs" class="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto"></div>
       <div id="tContent" class="glass-panel rounded-3xl p-6"></div>
     </div>
   `);
 
   wrap.querySelector('#outBtn').onclick = () => { logoutSession('admin'); currentRole=homeRole(); renderApp(); };
-  
+
   function updateTabs() {
-    wrap.querySelectorAll('.tab-btn').forEach(b => {
+    wrap.querySelectorAll('.grp-btn').forEach(b => {
+      const a = b.dataset.grp === group;
+      b.className = `grp-btn flex-1 sm:flex-none px-6 py-3 rounded-2xl font-bold text-sm sm:text-base transition-colors whitespace-nowrap ${a ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white'}`;
+    });
+    const sub = wrap.querySelector('#subTabs');
+    sub.innerHTML = GROUPS[group].tabs.map(t => `<button data-tab="${t.id}" class="tab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap">${t.l}</button>`).join('');
+    sub.querySelectorAll('.tab-btn').forEach(b => {
       const a = b.dataset.tab === activeTab;
       b.className = `tab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a?'bg-indigo-500 text-white':'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white'}`;
+      b.onclick = () => { activeTab = b.dataset.tab; groupTab[group] = activeTab; tabMem('admin', activeTab); updateTabs(); };
     });
     const c = wrap.querySelector('#tContent');
     if(activeTab==='form') renderFormBuilder(c);
@@ -2013,15 +2027,18 @@ function viewAdmin() {
     if(activeTab==='guru_siswa') renderGuruSiswaAdmin(c);
     if(activeTab==='target') renderTargetAdmin(c);
     if(activeTab==='fee') renderFeeAdmin(c);
+    if(activeTab==='kunjungan') renderKunjunganAdmin(c);
     if(activeTab==='smp') renderSmpAdmin(c);
     if(activeTab==='kepsek') renderKepsekAdmin(c);
     if(activeTab==='wagroup') renderWaGroupAdmin(c);
     if(activeTab==='slideshow') renderSlideshowAdmin(c);
     if(activeTab==='settings') renderSettings(c);
   }
-  
-  wrap.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => { activeTab = b.dataset.tab; tabMem('admin', activeTab); updateTabs(); });
-  { const sv = tabMem('admin'); if (sv && wrap.querySelector(`.tab-btn[data-tab="${sv}"]`)) activeTab = sv; }
+
+  wrap.querySelectorAll('.grp-btn').forEach(b => b.onclick = () => {
+    if (group === b.dataset.grp) return;
+    group = b.dataset.grp; activeTab = groupTab[group]; tabMem('admin', activeTab); updateTabs();
+  });
   updateTabs(); document.getElementById('app').replaceChildren(wrap);
 }
 
@@ -3882,7 +3899,7 @@ function renderTargetAdmin(container, opts = {}) {
   const passFn = opts.pass || (() => authPass('panitia')), listFn = opts.listFn || 'spmb_target_all', bolehHapus = !opts.tanpaHapus, kunci = !!opts.kunciHasil;
   const ubah = new Set();   // id kunjungan yang sedang diubah statusnya (panitia/admin)
   let rows = [], query = '', loaded = false, miripSaja = false, daftarSaja = false, kelompok = false, grup = new Map();
-  let kj = new Map(), kjAktif = false;   // kunjungan terakhir tiap target (lihat setup_target_kunjungan.sql)
+  let kj = new Map(), riw = new Map(), kjAktif = false, riwBuka = new Set();   // riw = seluruh riwayat kunjungan tiap target (terbaru dulu)   // kunjungan terakhir tiap target (lihat setup_target_kunjungan.sql)
   const isAdmin = currentRole === 'admin';
   const FILTER = FILTER_TARGET, pilih = {};
   const cocok = (r, ids) => cocokFilter(pilih, r, ids);
@@ -3936,7 +3953,7 @@ function renderTargetAdmin(container, opts = {}) {
   function ringkasKj(v) {
     if (!kjAktif) return '';
     const n = { total: 0, fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
-    v.forEach(r => { const k = kj.get(String(r.id)); if (k) { n.total++; if (k.status) n[k.status]++; } });
+    v.forEach(r => { const k = kj.get(String(r.id)); if (k) { n.total++; n[k.status || 'belum']++; } });
     return n.total ? ` • ${n.total} sudah dikunjungi (Fix ${n.fix}, Ragu ${n.ragu}, Tidak Berminat ${n.tidak_berminat}, Belum Ada Hasil ${n.belum})` : '';
   }
   // Gabungkan input yang saling mirip, termasuk berantai (Rizki ~ Rizki Amar ~ Amar). Nomor urut dari input terlama.
@@ -3968,14 +3985,22 @@ function renderTargetAdmin(container, opts = {}) {
     return `${tgl}, pukul ${jam} WIB`;
   };
   const kjTeks = r => { const k = kj.get(String(r.id)); return k ? [k.status ? KJ_STATUS[k.status].l : 'Dikunjungi (belum ada hasil)', k.akun_nama, fmtKj(k.visited_at)] : ['', '', '']; };
-  function kjHtml(r) {
-    if (!kjAktif) return '';
+  const jmlKj = r => (riw.get(String(r.id)) || []).length;
+  const riwTeks = r => (riw.get(String(r.id)) || []).map((x, i, a) => `Ke-${a.length - i}: ${x.akun_nama}, ${fmtKj(x.visited_at)}, ${x.status ? KJ_STATUS[x.status].l : 'Belum Ada Hasil'}`).join('\n');
+  function riwayatHtml(r) {
+    const a = riw.get(String(r.id)) || [];
+    if (a.length < 2) return '';
+    return `<details data-riw="${esc(r.id)}" class="mt-1 text-[11px] text-slate-600 dark:text-slate-300"${riwBuka.has(String(r.id)) ? ' open' : ''}><summary class="cursor-pointer font-bold">Riwayat (${a.length} kunjungan)</summary><ol class="mt-1 space-y-1">${a.map((x, i) => `<li class="leading-snug"><b>Ke-${a.length - i}</b> • ${esc(x.akun_nama)}<br>${esc(fmtKj(x.visited_at))}<br>Hasil: <b>${x.status ? KJ_STATUS[x.status].l : 'Belum Ada Hasil'}</b></li>`).join('')}</ol></details>`;
+  }
+  const kjHtml = r => kjAktif ? kjUtama(r) + riwayatHtml(r) : '';
+  function kjUtama(r) {
     const k = kj.get(String(r.id));
     const btnKunjungi = label => `<button type="button" data-kj="${esc(r.id)}" class="px-2 py-1 bg-sky-100 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded-lg font-bold text-xs whitespace-nowrap">${label}</button>`;
     if (!k) return btnKunjungi('Kunjungi');
-    const info = `<p class="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">Dikunjungi <b>${esc(k.akun_nama)}</b><br>${esc(fmtKj(k.visited_at))}</p>`;
+    const info = `<p class="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">${jmlKj(r) > 1 ? 'Kunjungan ke-' + jmlKj(r) + ' • ' : ''}Dikunjungi <b>${esc(k.akun_nama)}</b><br>${esc(fmtKj(k.visited_at))}</p>`;
     const tombolStatus = skip => `<div class="flex flex-wrap gap-1">${Object.entries(KJ_STATUS).filter(([v]) => v !== skip).map(([v, o]) => `<button type="button" data-kjs="${esc(k.id)}" data-st="${v}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${o.btn}">${o.l}</button>`).join('')}</div>`;
-    if (!k.status) return tombolStatus() + info;
+    // Dikunjungi tapi belum ada hasil: boleh diberi hasil, atau dikunjungi lagi (guru yang sama / guru lain)
+    if (!k.status) return `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${KJ_STATUS.belum.cls}">Dikunjungi • belum ada hasil</span><div class="mt-1">${tombolStatus()}</div>${info}<div class="mt-1">${btnKunjungi('Kunjungi lagi')}</div>`;
     const badge = `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${KJ_STATUS[k.status].cls}">${KJ_STATUS[k.status].l}</span>`;
     if (kunci && statusFinal(k.status)) return `${badge}${info}<p class="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">🔒 Terkunci. Hubungi panitia jika ada perubahan.</p>`;
     // Belum Ada Hasil: tidak terkunci; hasil bisa ditetapkan nanti dan guru lain boleh mengunjungi
@@ -3989,15 +4014,22 @@ function renderTargetAdmin(container, opts = {}) {
   function pasangKunjungan(body) {
     body.querySelectorAll('[data-kj]').forEach(b => b.onclick = async () => {
       const row = rows.find(x => String(x.id) === b.dataset.kj); if (!row) return;
-      const ok = await confirmAction({ title: 'Kunjungi target?', message: `Apakah Anda akan mengunjungi <b>${esc(row.nama)}</b>${row.sekolah ? ' (' + esc(row.sekolah) + ')' : ''}?`, okLabel: 'Ya, Kunjungi', tone: 'success' });
+      const lamaK = kj.get(String(row.id));
+      const pesanK = lamaK
+        ? `Target <b>${esc(row.nama)}</b> sudah pernah dikunjungi oleh <b>${esc(lamaK.akun_nama)}</b> (${esc(fmtKj(lamaK.visited_at))}), hasil: <b>${lamaK.status ? KJ_STATUS[lamaK.status].l : 'Belum Ada Hasil'}</b>.<br><br>Kunjungi lagi? Riwayat kunjungan sebelumnya tetap tersimpan.`
+        : `Apakah Anda akan mengunjungi <b>${esc(row.nama)}</b>${row.sekolah ? ' (' + esc(row.sekolah) + ')' : ''}?`;
+      const ok = await confirmAction({ title: lamaK ? 'Kunjungi lagi?' : 'Kunjungi target?', message: pesanK, okLabel: 'Ya, Kunjungi', tone: 'success' });
       if (!ok) return;
       b.disabled = true;
       try {
         const k = await callRpc('spmb_target_kunjungi', { p_pass: passFn(), p_target_id: String(row.id) });
-        kj.set(String(row.id), k); draw();
+        const tid0 = String(row.id), arr0 = riw.get(tid0) || [];
+        if (arr0[0] && !arr0[0].status) arr0[0] = { ...arr0[0], status: 'belum' };   // kunjungan sebelumnya tanpa hasil dicatat 'Belum Ada Hasil'
+        riw.set(tid0, [k, ...arr0]); kj.set(tid0, k); draw();
         toast(`Kunjungan tercatat: ${k.akun_nama}, ${fmtKj(k.visited_at)}. Pilih hasilnya.`, 'success');
       } catch (err) { b.disabled = false; kjGagal('Gagal mencatat kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
     });
+    body.querySelectorAll('[data-riw]').forEach(d => d.addEventListener('toggle', () => { if (d.open) riwBuka.add(d.dataset.riw); else riwBuka.delete(d.dataset.riw); }));
     body.querySelectorAll('[data-kjubah]').forEach(b => b.onclick = () => { ubah.add(b.dataset.kjubah); draw(); });
     body.querySelectorAll('[data-kjs]').forEach(b => b.onclick = async () => {
       const tid = [...kj.keys()].find(t => String(kj.get(t).id) === b.dataset.kjs); if (!tid) return;
@@ -4013,7 +4045,7 @@ function renderTargetAdmin(container, opts = {}) {
       b.disabled = true;
       try {
         const k = await callRpc('spmb_target_kunjungan_hasil', { p_pass: passFn(), p_id: b.dataset.kjs, p_status: b.dataset.st });
-        kj.set(tid, k); ubah.delete(String(k.id)); draw(); toast('Hasil kunjungan: ' + baru.l, 'success');
+        kj.set(tid, k); riw.set(tid, (riw.get(tid) || []).map(x => String(x.id) === String(k.id) ? k : x)); ubah.delete(String(k.id)); draw(); toast('Hasil kunjungan: ' + baru.l, 'success');
       } catch (err) { b.disabled = false; kjGagal('Gagal menyimpan hasil kunjungan', err); }
     });
   }
@@ -4078,9 +4110,10 @@ function renderTargetAdmin(container, opts = {}) {
     catch (err) { rows = []; rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); }
     try {   // kunjungan terbaru tiap target; bila SQL belum dijalankan, daftar tetap tampil tanpa tombol Kunjungi
       const d = await callRpc('spmb_target_kunjungan_all', { p_pass: passFn() });
-      kj = new Map(); (Array.isArray(d) ? d : []).forEach(k => { if (!kj.has(String(k.target_id))) kj.set(String(k.target_id), k); });
+      kj = new Map(); riw = new Map();
+      (Array.isArray(d) ? d : []).forEach(k => { const t = String(k.target_id); if (!kj.has(t)) kj.set(t, k); if (!riw.has(t)) riw.set(t, []); riw.get(t).push(k); });
       kjAktif = true;
-    } catch (err) { console.error(err); kj = new Map(); kjAktif = false; toast('Tombol Kunjungi belum aktif. Jalankan setup_target_kunjungan.sql di Supabase.', 'error'); }
+    } catch (err) { console.error(err); kj = new Map(); riw = new Map(); kjAktif = false; toast('Tombol Kunjungi belum aktif. Jalankan setup_target_kunjungan.sql di Supabase.', 'error'); }
     loaded = true; draw();
   }
   wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
@@ -4115,9 +4148,186 @@ function renderTargetAdmin(container, opts = {}) {
       v = [...t].sort((a, b) => a.no - b.no).flatMap(g => g.isi);
     }
     if (!v.length) { toast('Belum ada data target untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke', 'Kemungkinan Sudah Mendaftar', 'Status Kunjungan', 'Dikunjungi Oleh', 'Waktu Kunjungan']]
-      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '', daftarTeks(r), ...kjTeks(r)]));
+    const aoa = [['No', 'Nama', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Diinput Oleh', 'Kelas Penginput', 'Tanggal Input', 'Berpotensi Sama Dengan', 'No. Kelompok', 'Input Ke', 'Kemungkinan Sudah Mendaftar', 'Status Kunjungan', 'Dikunjungi Oleh', 'Waktu Kunjungan', 'Jumlah Kunjungan', 'Riwayat Kunjungan']]
+      .concat(v.map((r, i) => [i + 1, r.nama, r.sekolah, r.desa, r.dusun || '', r.rt, r.rw, r.kecamatan, r.siswa_nama, r.siswa_kelas || '', fmtD(r.created_at), miripTeks(r), (grup.get(String(r.id)) || {}).no || '', adaMirip(r) ? r.input_ke || '' : '', daftarTeks(r), ...kjTeks(r), jmlKj(r) || '', riwTeks(r)]));
     buildAndDownloadXlsx(aoa, 'Target Siswa', `Target_Siswa_SPMB_${String(DB.getSettings().year).replace(/[\\\/:*?"<>|]/g, '-')}.xlsx`);
+  };
+  container.replaceChildren(wrap);
+  load();
+}
+
+// ===== Admin Keuangan > Data Kunjungan Target: rekap per guru/staf dan data per minggu (Senin-Minggu, WIB) =====
+// Sumber: spmb_target_kunjungan_all (semua kunjungan + riwayat) dan spmb_target_all (data target). Lihat setup_target_kunjungan.sql.
+function renderKunjunganAdmin(container) {
+  const WIB_MS = 7 * 3600 * 1000, DAY = 86400000;
+  const ST = { fix: 'Fix', ragu: 'Ragu', tidak_berminat: 'Tidak Berminat', belum: 'Belum Ada Hasil' };
+  const ST_CLS = {
+    fix: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
+    ragu: 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300',
+    tidak_berminat: 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300',
+    belum: 'bg-slate-200 dark:bg-slate-600/40 text-slate-700 dark:text-slate-200'
+  };
+  const PERAN = { guru: 'Guru/Staf', panitia: 'Panitia', admin: 'Admin' };
+  const stKey = v => v.status || 'belum';   // kunjungan tanpa hasil dihitung "Belum Ada Hasil"
+  const badge = v => `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${ST_CLS[stKey(v)]}">${ST[stKey(v)]}</span>`;
+  const wibMs = t => new Date(t).getTime() + WIB_MS;   // digeser ke WIB: getUTC* = jam WIB
+  const startOfWeek = t => { const d = new Date(wibMs(t)); const dow = (d.getUTCDay() + 6) % 7; return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow); };
+  const thisWeek = () => startOfWeek(Date.now());
+  const fmtTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtHari = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'long' });
+  const fmtHariTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtJam = t => new Date(wibMs(t)).toLocaleTimeString('id-ID', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).replace('.', ':');
+  let weekStart = thisWeek(), mode = 'guru', semua = false, visits = [], tmap = new Map(), loaded = false;
+  const buka = new Set();   // guru yang detailnya sedang dibuka
+  const inWeek = v => { const m = wibMs(v.visited_at); return m >= weekStart && m < weekStart + 7 * DAY; };
+  const current = () => (mode === 'guru' && semua) ? visits : visits.filter(inWeek);
+  const weekLabel = () => `${fmtTgl(weekStart)} – ${fmtTgl(weekStart + 6 * DAY)}`;
+  const tinfo = v => tmap.get(String(v.target_id));
+  const tnama = v => { const t = tinfo(v); return t ? t.nama : '(target dihapus)'; };
+
+  const wrap = el(`
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Data Kunjungan Target</h3>
+          <p class="text-xs text-slate-500 max-w-xl">Rekap kunjungan target siswa oleh guru/staf, panitia, dan admin. Minggu dihitung Senin–Minggu (WIB). Setiap kunjungan ulang tercatat sebagai kunjungan tersendiri.</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="kjRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
+          <button id="kjXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
+        </div>
+      </div>
+      <div class="flex gap-2 text-xs font-bold">
+        <button type="button" data-kmode="guru" class="px-3 py-2 rounded-xl">Per Guru/Staf</button>
+        <button type="button" data-kmode="minggu" class="px-3 py-2 rounded-xl">Per Minggu</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="kjNav" class="flex items-center gap-2">
+          <button id="kjPrev" type="button" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm" aria-label="Minggu sebelumnya">← Sebelumnya</button>
+          <span id="kjLabel" class="px-3 py-2 text-sm font-bold text-slate-900 dark:text-white text-center min-w-[14rem]"></span>
+          <button id="kjNext" type="button" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm disabled:opacity-40" aria-label="Minggu berikutnya">Berikutnya →</button>
+          <button id="kjNow" type="button" class="px-3 py-2 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-bold text-xs">Minggu Ini</button>
+        </div>
+        <label id="kjAllWrap" class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300"><input id="kjAll" type="checkbox"> Semua waktu</label>
+      </div>
+      <p id="kjInfo" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
+      <div id="kjBody" class="overflow-x-auto"></div>
+    </div>
+  `);
+
+  const th = (t, c) => `<th class="px-3 py-2 ${c || 'text-left'}">${t}</th>`;
+  const headRow = cols => `<thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${cols}</tr></thead>`;
+  const dtl = v => `${esc(fmtHariTgl(wibMs(v.visited_at)))}, ${esc(fmtJam(v.visited_at))} WIB`;
+
+  function rekapGuru(list) {
+    const g = new Map();
+    list.forEach(v => {
+      const key = (v.akun_id || ('n:' + v.akun_nama)) + '|' + v.akun_peran;
+      if (!g.has(key)) g.set(key, { key, nama: v.akun_nama, peran: v.akun_peran, total: 0, targets: new Set(), fix: 0, ragu: 0, tidak_berminat: 0, belum: 0, list: [] });
+      const r = g.get(key); r.total++; r.targets.add(String(v.target_id)); r[stKey(v)]++; r.list.push(v);
+    });
+    return [...g.values()].sort((a, b) => b.total - a.total || String(a.nama).localeCompare(String(b.nama)));
+  }
+  const hitung = list => { const n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 }; list.forEach(v => n[stKey(v)]++); return n; };
+
+  function drawGuru(list) {
+    const rows = rekapGuru(list);
+    if (!rows.length) return '<p class="text-sm text-slate-500">Belum ada kunjungan pada periode ini.</p>';
+    const tot = { total: list.length, fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
+    rows.forEach(r => { tot.fix += r.fix; tot.ragu += r.ragu; tot.tidak_berminat += r.tidak_berminat; tot.belum += r.belum; });
+    const c = 'text-center';
+    return `<table class="grid-table text-sm min-w-full">
+      ${headRow(th('No', c) + th('Guru/Staf') + th('Peran') + th('Kunjungan', c) + th('Target Unik', c) + th('Fix', c) + th('Ragu', c) + th('Tidak Berminat', c) + th('Belum Ada Hasil', c) + th('', c))}
+      <tbody class="text-slate-800 dark:text-slate-100">${rows.map((r, i) => `
+        <tr>
+          <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran)}</td>
+          <td class="px-3 py-2 ${c} font-bold">${r.total}</td><td class="px-3 py-2 ${c}">${r.targets.size}</td>
+          <td class="px-3 py-2 ${c}">${r.fix}</td><td class="px-3 py-2 ${c}">${r.ragu}</td><td class="px-3 py-2 ${c}">${r.tidak_berminat}</td><td class="px-3 py-2 ${c}">${r.belum}</td>
+          <td class="px-3 py-2 ${c}"><button type="button" data-kbuka="${esc(r.key)}" class="px-2 py-1 bg-sky-100 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded-lg font-bold text-xs whitespace-nowrap">${buka.has(r.key) ? 'Tutup' : 'Detail'}</button></td>
+        </tr>
+        ${buka.has(r.key) ? `<tr><td></td><td colspan="9" class="px-3 py-2"><ol class="space-y-1 text-xs text-slate-700 dark:text-slate-200">${[...r.list].sort((a, b) => String(a.visited_at).localeCompare(String(b.visited_at))).map(v => `<li class="leading-snug">${dtl(v)} • <b>${esc(tnama(v))}</b>${tinfo(v) && tinfo(v).sekolah ? ' (' + esc(tinfo(v).sekolah) + ')' : ''} • ${badge(v)}</li>`).join('')}</ol></td></tr>` : ''}`).join('')}
+        <tr class="font-bold bg-slate-50 dark:bg-slate-800/60"><td class="px-3 py-2"></td><td class="px-3 py-2" colspan="2">Total</td><td class="px-3 py-2 ${c}">${tot.total}</td><td class="px-3 py-2 ${c}">${new Set(list.map(v => String(v.target_id))).size}</td><td class="px-3 py-2 ${c}">${tot.fix}</td><td class="px-3 py-2 ${c}">${tot.ragu}</td><td class="px-3 py-2 ${c}">${tot.tidak_berminat}</td><td class="px-3 py-2 ${c}">${tot.belum}</td><td></td></tr>
+      </tbody></table>`;
+  }
+
+  function drawMinggu(list) {
+    const hari = Array.from({ length: 7 }, (_, i) => weekStart + i * DAY);
+    const per = hari.map(h => list.filter(v => { const m = wibMs(v.visited_at); return m >= h && m < h + DAY; }));
+    const cards = `<div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-4">${hari.map((h, i) => {
+      const n = hitung(per[i]);
+      return `<div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-center">
+        <p class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">${esc(fmtHariTgl(h))}</p>
+        <p class="text-2xl font-extrabold text-slate-900 dark:text-white">${per[i].length}</p>
+        <p class="text-[10px] leading-snug text-slate-500 dark:text-slate-400">Fix ${n.fix} • Ragu ${n.ragu}<br>TB ${n.tidak_berminat} • Belum ${n.belum}</p>
+      </div>`;
+    }).join('')}</div>`;
+    if (!list.length) return cards + '<p class="text-sm text-slate-500">Belum ada kunjungan pada minggu ini.</p>';
+    const sorted = [...list].sort((a, b) => String(a.visited_at).localeCompare(String(b.visited_at)));
+    const c = 'text-center';
+    return cards + `<table class="grid-table text-sm min-w-full">
+      ${headRow(th('No', c) + th('Hari, Tanggal') + th('Jam', c) + th('Petugas') + th('Peran') + th('Target') + th('Sekolah') + th('Desa') + th('Kecamatan') + th('Hasil'))}
+      <tbody class="text-slate-800 dark:text-slate-100">${sorted.map((v, i) => { const t = tinfo(v) || {}; return `<tr>
+        <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 whitespace-nowrap">${esc(fmtHariTgl(wibMs(v.visited_at)))}</td><td class="px-3 py-2 ${c} whitespace-nowrap">${esc(fmtJam(v.visited_at))}</td>
+        <td class="px-3 py-2 font-semibold">${esc(v.akun_nama)}</td><td class="px-3 py-2">${esc(PERAN[v.akun_peran] || v.akun_peran)}</td>
+        <td class="px-3 py-2 font-semibold">${esc(tnama(v))}</td><td class="px-3 py-2">${esc(t.sekolah || '-')}</td><td class="px-3 py-2">${esc(t.desa || '-')}</td><td class="px-3 py-2">${esc(t.kecamatan || '-')}</td>
+        <td class="px-3 py-2">${badge(v)}</td></tr>`; }).join('')}</tbody></table>`;
+  }
+
+  function draw() {
+    wrap.querySelectorAll('[data-kmode]').forEach(b => {
+      const on = b.dataset.kmode === mode;
+      ['bg-indigo-500', 'text-white'].forEach(c => b.classList.toggle(c, on));
+      ['bg-slate-200', 'dark:bg-slate-700', 'text-slate-800', 'dark:text-slate-100'].forEach(c => b.classList.toggle(c, !on));
+    });
+    const nav = wrap.querySelector('#kjNav'), allWrap = wrap.querySelector('#kjAllWrap'), body = wrap.querySelector('#kjBody'), info = wrap.querySelector('#kjInfo');
+    allWrap.classList.toggle('hidden', mode !== 'guru');
+    const pakaiMinggu = !(mode === 'guru' && semua);
+    nav.classList.toggle('hidden', !pakaiMinggu);
+    wrap.querySelector('#kjLabel').textContent = weekLabel();
+    wrap.querySelector('#kjNext').disabled = weekStart >= thisWeek();
+    wrap.querySelector('#kjNow').classList.toggle('hidden', weekStart === thisWeek());
+    if (!loaded) { info.textContent = ''; body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    const list = current(), n = hitung(list);
+    info.textContent = `${pakaiMinggu ? 'Minggu ' + weekLabel() : 'Semua waktu'} • ${list.length} kunjungan • ${new Set(list.map(v => String(v.target_id))).size} target • ${new Set(list.map(v => (v.akun_id || v.akun_nama) + '|' + v.akun_peran)).size} petugas • Fix ${n.fix}, Ragu ${n.ragu}, Tidak Berminat ${n.tidak_berminat}, Belum Ada Hasil ${n.belum}`;
+    body.innerHTML = mode === 'guru' ? drawGuru(list) : drawMinggu(list);
+    body.querySelectorAll('[data-kbuka]').forEach(b => b.onclick = () => { const k = b.dataset.kbuka; if (buka.has(k)) buka.delete(k); else buka.add(k); draw(); });
+  }
+
+  async function load() {
+    loaded = false; draw();
+    try {
+      const [t, k] = await Promise.all([
+        callRpc('spmb_target_all', { p_pass: authPass('panitia') }),
+        callRpc('spmb_target_kunjungan_all', { p_pass: authPass('panitia') })
+      ]);
+      tmap = new Map((Array.isArray(t) ? t : []).map(r => [String(r.id), r]));
+      visits = Array.isArray(k) ? k : [];
+    } catch (err) { tmap = new Map(); visits = []; rpcFail('Gagal memuat data kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
+    loaded = true; draw();
+  }
+
+  wrap.querySelectorAll('[data-kmode]').forEach(b => b.onclick = () => { mode = b.dataset.kmode; draw(); });
+  wrap.querySelector('#kjPrev').onclick = () => { weekStart -= 7 * DAY; draw(); };
+  wrap.querySelector('#kjNext').onclick = () => { if (weekStart < thisWeek()) { weekStart += 7 * DAY; draw(); } };
+  wrap.querySelector('#kjNow').onclick = () => { weekStart = thisWeek(); draw(); };
+  wrap.querySelector('#kjAll').onchange = e => { semua = e.target.checked; draw(); };
+  wrap.querySelector('#kjRefresh').onclick = load;
+  wrap.querySelector('#kjXlsx').onclick = () => {
+    const list = current();
+    if (!list.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
+    const iso = new Date(weekStart).toISOString().slice(0, 10);
+    if (mode === 'guru') {
+      const aoa = [['No', 'Guru/Staf', 'Peran', 'Jumlah Kunjungan', 'Target Unik', 'Fix', 'Ragu', 'Tidak Berminat', 'Belum Ada Hasil']]
+        .concat(rekapGuru(list).map((r, i) => [i + 1, r.nama, PERAN[r.peran] || r.peran, r.total, r.targets.size, r.fix, r.ragu, r.tidak_berminat, r.belum]));
+      buildAndDownloadXlsx(aoa, 'Kunjungan per Guru', `Kunjungan_Per_Guru_${semua ? 'Semua_Waktu' : iso}.xlsx`);
+    } else {
+      const aoa = [['No', 'Hari', 'Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Kecamatan', 'Diinput Oleh', 'Hasil']]
+        .concat([...list].sort((a, b) => String(a.visited_at).localeCompare(String(b.visited_at))).map((v, i) => {
+          const t = tinfo(v) || {}, ms = wibMs(v.visited_at);
+          return [i + 1, fmtHari(ms), new Date(ms).toISOString().slice(0, 10), fmtJam(v.visited_at), v.akun_nama, PERAN[v.akun_peran] || v.akun_peran, tnama(v), t.sekolah || '', t.desa || '', t.kecamatan || '', t.siswa_nama || '', ST[stKey(v)]];
+        }));
+      buildAndDownloadXlsx(aoa, 'Kunjungan per Minggu', `Kunjungan_Minggu_${iso}.xlsx`);
+    }
   };
   container.replaceChildren(wrap);
   load();
