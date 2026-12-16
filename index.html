@@ -42,6 +42,10 @@
   .dark .grid-table th, .dark .grid-table td { border-color: #334155; }
   .dark .grid-table thead th { border-color: #475569; }
   .grid-table tbody tr:nth-child(even):not(.bg-rose-50) { background-color: rgba(148,163,184,.08); }
+  /* Warna baris Target Siswa menurut hasil kunjungan */
+  .grid-table tbody tr.kj-fix, .kj-fix { background-color: rgba(16,185,129,.18) !important; }
+  .grid-table tbody tr.kj-ragu, .kj-ragu { background-color: rgba(245,158,11,.20) !important; }
+  .grid-table tbody tr.kj-tidak_berminat, .kj-tidak_berminat { background-color: rgba(244,63,94,.16) !important; }
   
   /* Adaptive Glassmorphism Panels */
   .glass-panel {
@@ -3870,10 +3874,12 @@ function viewMurid() {
 }
 
 // ===== Panitia / Admin: daftar Target Siswa =====
-// opts (opsional): { pass: () => sandi/tiket, listFn: 'nama_rpc', tanpaHapus: true }
+// opts (opsional): { pass: () => sandi/tiket, listFn: 'nama_rpc', tanpaHapus: true, kunciHasil: true }
+// kunciHasil = guru/staf: setelah status Fix/Ragu/Tidak Berminat ditetapkan tidak bisa diubah (hubungi panitia); dijaga juga di database.
 // Bawaan = Panel Panitia/Admin. Portal Guru/Staf memakai tiket PDP, fungsi spmb_target_semua_guru, tanpa tombol Hapus.
 function renderTargetAdmin(container, opts = {}) {
-  const passFn = opts.pass || (() => authPass('panitia')), listFn = opts.listFn || 'spmb_target_all', bolehHapus = !opts.tanpaHapus;
+  const passFn = opts.pass || (() => authPass('panitia')), listFn = opts.listFn || 'spmb_target_all', bolehHapus = !opts.tanpaHapus, kunci = !!opts.kunciHasil;
+  const ubah = new Set();   // id kunjungan yang sedang diubah statusnya (panitia/admin)
   let rows = [], query = '', loaded = false, miripSaja = false, daftarSaja = false, kelompok = false, grup = new Map();
   let kj = new Map(), kjAktif = false;   // kunjungan terakhir tiap target (lihat setup_target_kunjungan.sql)
   const isAdmin = currentRole === 'admin';
@@ -3965,11 +3971,16 @@ function renderTargetAdmin(container, opts = {}) {
     const btnKunjungi = label => `<button type="button" data-kj="${esc(r.id)}" class="px-2 py-1 bg-sky-100 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 rounded-lg font-bold text-xs whitespace-nowrap">${label}</button>`;
     if (!k) return btnKunjungi('Kunjungi');
     const info = `<p class="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">Dikunjungi <b>${esc(k.akun_nama)}</b><br>${esc(fmtKj(k.visited_at))}</p>`;
-    if (!k.status) {
-      return `<div class="flex flex-wrap gap-1">${Object.entries(KJ_STATUS).map(([v, o]) => `<button type="button" data-kjs="${esc(k.id)}" data-st="${v}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${o.btn}">${o.l}</button>`).join('')}</div>${info}`;
-    }
-    return `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${KJ_STATUS[k.status].cls}">${KJ_STATUS[k.status].l}</span>${info}<div class="mt-1">${btnKunjungi('Kunjungi lagi')}</div>`;
+    const tombolStatus = () => `<div class="flex flex-wrap gap-1">${Object.entries(KJ_STATUS).map(([v, o]) => `<button type="button" data-kjs="${esc(k.id)}" data-st="${v}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${o.btn}">${o.l}</button>`).join('')}</div>`;
+    if (!k.status) return tombolStatus() + info;
+    const badge = `<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${KJ_STATUS[k.status].cls}">${KJ_STATUS[k.status].l}</span>`;
+    if (kunci) return `${badge}${info}<p class="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">🔒 Terkunci. Hubungi panitia jika ada perubahan.</p>`;
+    if (ubah.has(String(k.id))) return `${badge}<div class="mt-1">${tombolStatus()}</div>${info}`;
+    return `${badge}${info}<div class="mt-1 flex flex-wrap gap-1">${btnKunjungi('Kunjungi lagi')}<button type="button" data-kjubah="${esc(k.id)}" class="px-2 py-1 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg font-bold text-xs whitespace-nowrap">Ubah status</button></div>`;
   }
+  const kjKelas = r => { const k = kj.get(String(r.id)); return k && k.status ? 'kj-' + k.status : ''; };
+  // Pesan dari aturan database (mis. status terkunci) ditampilkan apa adanya; selain itu pesan umum
+  const kjGagal = (msg, err) => { if (err && /panitia/i.test(err.message || '') && !isDenied(err)) { console.error(err); toast(err.message, 'error'); } else rpcFail(msg, err); };
   function pasangKunjungan(body) {
     body.querySelectorAll('[data-kj]').forEach(b => b.onclick = async () => {
       const row = rows.find(x => String(x.id) === b.dataset.kj); if (!row) return;
@@ -3980,15 +3991,24 @@ function renderTargetAdmin(container, opts = {}) {
         const k = await callRpc('spmb_target_kunjungi', { p_pass: passFn(), p_target_id: String(row.id) });
         kj.set(String(row.id), k); draw();
         toast(`Kunjungan tercatat: ${k.akun_nama}, ${fmtKj(k.visited_at)}. Pilih hasilnya.`, 'success');
-      } catch (err) { b.disabled = false; rpcFail('Gagal mencatat kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
+      } catch (err) { b.disabled = false; kjGagal('Gagal mencatat kunjungan. Pastikan setup_target_kunjungan.sql sudah dijalankan.', err); }
     });
+    body.querySelectorAll('[data-kjubah]').forEach(b => b.onclick = () => { ubah.add(b.dataset.kjubah); draw(); });
     body.querySelectorAll('[data-kjs]').forEach(b => b.onclick = async () => {
       const tid = [...kj.keys()].find(t => String(kj.get(t).id) === b.dataset.kjs); if (!tid) return;
+      const lama = kj.get(tid), baru = KJ_STATUS[b.dataset.st], row = rows.find(x => String(x.id) === tid);
+      const nama = row ? `<b>${esc(row.nama)}</b>` : 'target ini';
+      if (kunci || lama.status) {
+        const ok = await confirmAction(kunci
+          ? { title: 'Yakin tetapkan status ini?', message: `Status <b>${baru.l}</b> untuk ${nama} akan ditetapkan.<br><br><b>Anda tidak bisa mengedit</b> setelah ini. Hubungi panitia jika ada perubahan.`, okLabel: 'Ya, Tetapkan', tone: b.dataset.st === 'tidak_berminat' ? 'danger' : 'success' }
+          : { title: 'Ubah status?', message: `Status ${nama} diubah dari <b>${KJ_STATUS[lama.status].l}</b> menjadi <b>${baru.l}</b>.`, okLabel: 'Ya, Ubah', tone: 'primary' });
+        if (!ok) return;
+      }
       b.disabled = true;
       try {
         const k = await callRpc('spmb_target_kunjungan_hasil', { p_pass: passFn(), p_id: b.dataset.kjs, p_status: b.dataset.st });
-        kj.set(tid, k); draw(); toast('Hasil kunjungan: ' + KJ_STATUS[k.status].l, 'success');
-      } catch (err) { b.disabled = false; rpcFail('Gagal menyimpan hasil kunjungan', err); }
+        kj.set(tid, k); ubah.delete(String(k.id)); draw(); toast('Hasil kunjungan: ' + baru.l, 'success');
+      } catch (err) { b.disabled = false; kjGagal('Gagal menyimpan hasil kunjungan', err); }
     });
   }
   const tombolHapus = r => !bolehHapus ? '' : `<button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs flex-shrink-0">Hapus</button>`;
@@ -3999,7 +4019,7 @@ function renderTargetAdmin(container, opts = {}) {
     return `<div class="space-y-3">${tampil.map(g => `
       <div class="rounded-2xl border border-amber-300 dark:border-amber-500/40 overflow-hidden">
         <p class="px-4 py-2 bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-sm font-bold">Kelompok ${g.no} • ${g.isi.length} input dari ${new Set(g.isi.map(r => r.siswa_id)).size} siswa</p>
-        ${g.isi.map((r, i) => `<div class="px-4 py-3 flex items-start justify-between gap-3 border-t border-slate-200 dark:border-slate-800">
+        ${g.isi.map((r, i) => `<div class="px-4 py-3 flex items-start justify-between gap-3 border-t border-slate-200 dark:border-slate-800 ${kjKelas(r)}">
           <div class="min-w-0 break-words">
             <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] ${i === 0 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}">Input ke-${i + 1}${i === 0 ? ' (paling dulu)' : ''}</span></p>
             <p class="text-xs text-slate-600 dark:text-slate-300">${esc(r.sekolah)} • Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')}/RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
@@ -4037,7 +4057,7 @@ function renderTargetAdmin(container, opts = {}) {
       <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">
         <th class="px-3 py-2">No</th><th class="px-3 py-2 text-left">Nama</th><th class="px-3 py-2 text-left">Sekolah</th><th class="px-3 py-2 text-left">Desa</th><th class="px-3 py-2 text-left">Dusun/Grumbul</th><th class="px-3 py-2">RT</th><th class="px-3 py-2">RW</th><th class="px-3 py-2 text-left">Kecamatan</th><th class="px-3 py-2 text-left">Diinput oleh</th><th class="px-3 py-2">Tanggal</th>${kjAktif ? '<th class="px-3 py-2 text-left">Kunjungan</th>' : ''}${bolehHapus ? '<th class="px-3 py-2"></th>' : ''}
       </tr></thead>
-      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr>
+      <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr class="${kjKelas(r)}">
         <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
         <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
@@ -4821,7 +4841,7 @@ function viewStaf(kind) {
     wrap.querySelector('#tabDaftarTarget').classList.toggle('hidden', t !== 'daftarTarget');
     if (t === 'daftarTarget' && isGuru && !daftarBuilt) {   // semua target (semua kelas) + tombol Kunjungi, hanya baca
       daftarBuilt = true;
-      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true });
+      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true, kunciHasil: true });
     }
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }

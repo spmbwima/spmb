@@ -14,7 +14,8 @@
 --   - masuk dengan sandi admin     -> "Admin"
 --   - masuk dengan sandi panitia   -> "Panitia"
 -- Satu target boleh dikunjungi berkali-kali; riwayat tersimpan, yang tampil
--- adalah kunjungan terbaru. Hari/tanggal/jam ditampilkan WIB dari kolom visited_at.
+-- adalah kunjungan terbaru. Guru/staf: setelah status ditetapkan TERKUNCI (tidak bisa
+-- diubah atau dikunjungi lagi); hanya panitia/admin yang bisa mengubahnya. Hari/tanggal/jam ditampilkan WIB dari kolom visited_at.
 -- =========================================================
 
 create table if not exists public.spmb_target_kunjungan (
@@ -78,16 +79,24 @@ begin
 end $$;
 
 -- ---------- Catat kunjungan ----------
+-- Guru/staf tidak bisa mengunjungi lagi target yang statusnya sudah ditetapkan.
 create or replace function public.spmb_target_kunjungi(p_pass text, p_target_id text)
 returns jsonb
 language plpgsql security definer
 set search_path = public, extensions
 as $$
-declare a jsonb; r spmb_target_kunjungan;
+declare a jsonb; r spmb_target_kunjungan; last_status text;
 begin
   a := spmb_kunjungan_akun(p_pass);
   if not exists (select 1 from spmb_target where id::text = p_target_id) then
     raise exception 'Target tidak ditemukan';
+  end if;
+  if a->>'peran' = 'guru' then
+    select k.status into last_status from spmb_target_kunjungan k
+    where k.target_id::text = p_target_id order by k.visited_at desc limit 1;
+    if last_status is not null then
+      raise exception 'Status target ini sudah ditetapkan dan tidak bisa diubah. Hubungi panitia jika ada perubahan.';
+    end if;
   end if;
   insert into spmb_target_kunjungan(target_id, akun_id, akun_nama, akun_peran)
   values (p_target_id::uuid, a->>'id', left(a->>'nama', 150), a->>'peran')
@@ -96,19 +105,24 @@ begin
 end $$;
 
 -- ---------- Simpan hasil: Fix / Ragu / Tidak Berminat ----------
+-- Guru/staf hanya bisa menetapkan SEKALI (status kosong -> terisi). Mengubah = panitia/admin.
 create or replace function public.spmb_target_kunjungan_hasil(p_pass text, p_id text, p_status text)
 returns jsonb
 language plpgsql security definer
 set search_path = public, extensions
 as $$
-declare r spmb_target_kunjungan;
+declare a jsonb; cur spmb_target_kunjungan; r spmb_target_kunjungan;
 begin
-  perform spmb_kunjungan_akun(p_pass);
+  a := spmb_kunjungan_akun(p_pass);
   if p_status not in ('fix', 'ragu', 'tidak_berminat') then raise exception 'Hasil kunjungan tidak valid'; end if;
-  update spmb_target_kunjungan set status = p_status, status_at = now()
-  where id::text = p_id
-  returning * into r;
+  select * into cur from spmb_target_kunjungan where id::text = p_id;
   if not found then raise exception 'Data kunjungan tidak ditemukan'; end if;
+  if cur.status is not null and a->>'peran' = 'guru' then
+    raise exception 'Status sudah ditetapkan dan tidak bisa diubah. Hubungi panitia jika ada perubahan.';
+  end if;
+  update spmb_target_kunjungan set status = p_status, status_at = now()
+  where id = cur.id
+  returning * into r;
   return to_jsonb(r);
 end $$;
 
