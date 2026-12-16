@@ -25,10 +25,14 @@ create table if not exists public.spmb_target_kunjungan (
   akun_nama   text not null,
   akun_peran  text not null,              -- 'panitia' | 'admin'
   visited_at  timestamptz not null default now(),
-  status      text check (status in ('fix', 'ragu', 'tidak_berminat')),
+  status      text check (status in ('fix', 'ragu', 'tidak_berminat', 'belum')),
   status_at   timestamptz
 );
 create index if not exists spmb_target_kunjungan_target_idx on public.spmb_target_kunjungan (target_id, visited_at desc);
+-- Tabel lama (sebelum status 'belum'): longgarkan aturan nilai status
+alter table public.spmb_target_kunjungan drop constraint if exists spmb_target_kunjungan_status_check;
+alter table public.spmb_target_kunjungan add constraint spmb_target_kunjungan_status_check
+  check (status is null or status in ('fix', 'ragu', 'tidak_berminat', 'belum'));
 alter table public.spmb_target_kunjungan enable row level security;   -- tanpa policy = tidak bisa diakses API publik
 revoke all on public.spmb_target_kunjungan from anon, authenticated;
 
@@ -79,7 +83,8 @@ begin
 end $$;
 
 -- ---------- Catat kunjungan ----------
--- Guru/staf tidak bisa mengunjungi lagi target yang statusnya sudah ditetapkan.
+-- Guru/staf tidak bisa mengunjungi lagi target yang statusnya sudah final (Fix/Ragu/Tidak Berminat).
+-- Status 'Belum Ada Hasil' tidak terkunci: guru lain boleh mengunjungi.
 create or replace function public.spmb_target_kunjungi(p_pass text, p_target_id text)
 returns jsonb
 language plpgsql security definer
@@ -94,7 +99,7 @@ begin
   if a->>'peran' = 'guru' then
     select k.status into last_status from spmb_target_kunjungan k
     where k.target_id::text = p_target_id order by k.visited_at desc limit 1;
-    if last_status is not null then
+    if last_status is not null and last_status <> 'belum' then
       raise exception 'Status target ini sudah ditetapkan dan tidak bisa diubah. Hubungi panitia jika ada perubahan.';
     end if;
   end if;
@@ -105,7 +110,8 @@ begin
 end $$;
 
 -- ---------- Simpan hasil: Fix / Ragu / Tidak Berminat ----------
--- Guru/staf hanya bisa menetapkan SEKALI (status kosong -> terisi). Mengubah = panitia/admin.
+-- Guru/staf hanya bisa menetapkan status final SEKALI (kosong/Belum Ada Hasil -> Fix/Ragu/Tidak Berminat).
+-- Mengubah status final = panitia/admin.
 create or replace function public.spmb_target_kunjungan_hasil(p_pass text, p_id text, p_status text)
 returns jsonb
 language plpgsql security definer
@@ -114,10 +120,10 @@ as $$
 declare a jsonb; cur spmb_target_kunjungan; r spmb_target_kunjungan;
 begin
   a := spmb_kunjungan_akun(p_pass);
-  if p_status not in ('fix', 'ragu', 'tidak_berminat') then raise exception 'Hasil kunjungan tidak valid'; end if;
+  if p_status not in ('fix', 'ragu', 'tidak_berminat', 'belum') then raise exception 'Hasil kunjungan tidak valid'; end if;
   select * into cur from spmb_target_kunjungan where id::text = p_id;
   if not found then raise exception 'Data kunjungan tidak ditemukan'; end if;
-  if cur.status is not null and a->>'peran' = 'guru' then
+  if cur.status is not null and cur.status <> 'belum' and a->>'peran' = 'guru' then
     raise exception 'Status sudah ditetapkan dan tidak bisa diubah. Hubungi panitia jika ada perubahan.';
   end if;
   update spmb_target_kunjungan set status = p_status, status_at = now()
