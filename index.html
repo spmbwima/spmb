@@ -3963,7 +3963,7 @@ function renderTargetAdmin(container, opts = {}) {
         <button type="button" data-mode="kelompok" class="px-3 py-2 rounded-xl">Kelompok Berpotensi Sama</button>
       </div>
       <input type="text" id="tgQ" placeholder="Cari nama, sekolah, desa, kecamatan, atau penginput..." class="w-full sm:w-96 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white">
-      <div id="tgStats" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+      <div id="tgStats"></div>
       <p id="tgInfo" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
       <div id="tgBody" class="overflow-x-auto"></div>
     </div>
@@ -4150,9 +4150,13 @@ function renderTargetAdmin(container, opts = {}) {
       const n = { fix: 0, ragu: 0, tidak_berminat: 0, belum: 0 };
       v.forEach(r => { const k = kj.get(String(r.id)); if (k && k.status) n[k.status]++; });
       const kartu = (judul, angka, cls, ket) => `<div class="rounded-xl p-3 text-center ${cls}"><p class="text-[11px] font-bold uppercase opacity-80">${judul}</p><p class="text-2xl font-extrabold leading-tight">${angka}</p>${ket ? `<p class="text-[10px] leading-snug opacity-80">${ket}</p>` : ''}</div>`;
-      stats.innerHTML = kartu('Jumlah Target', v.length, 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300')
+      const item = [['Jumlah Target', v.length, 'text-indigo-700 dark:text-indigo-300']]
+        .concat(kjAktif ? [['Fix', n.fix, 'text-emerald-700 dark:text-emerald-300'], ['Ragu', n.ragu, 'text-amber-700 dark:text-amber-300'], ['Tidak Berminat', n.tidak_berminat, 'text-rose-700 dark:text-rose-300'], ['Belum Ada Hasil', n.belum, 'text-slate-600 dark:text-slate-300']] : []);
+      // HP: ringkasan berupa teks saja (hemat ruang); layar lebar: kartu seperti semula
+      stats.innerHTML = `<p class="sm:hidden text-xs leading-relaxed text-slate-700 dark:text-slate-200">${item.map(([l, a, c]) => `${l}: <b class="${c}">${a}</b>`).join(' &nbsp;•&nbsp; ')}</p>`
+        + `<div class="hidden sm:grid sm:grid-cols-5 gap-2">` + kartu('Jumlah Target', v.length, 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300')
         + (kjAktif ? kartu('Fix', n.fix, KJ_STATUS.fix.cls) + kartu('Ragu', n.ragu, KJ_STATUS.ragu.cls) + kartu('Tidak Berminat', n.tidak_berminat, KJ_STATUS.tidak_berminat.cls)
-          + kartu('Belum Ada Hasil', n.belum, KJ_STATUS.belum.cls) : '');
+          + kartu('Belum Ada Hasil', n.belum, KJ_STATUS.belum.cls) : '') + `</div>`;
     }
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada data yang cocok.' : 'Belum ada target yang diinput siswa.'}</p>`; return; }
     if (kelompok) { body.innerHTML = kartuKelompok(v); pasangHapus(body); return; }
