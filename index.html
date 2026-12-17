@@ -4561,6 +4561,59 @@ function renderKunjunganAdmin(container) {
   load();
 }
 
+// ===== Kepala Sekolah: rekap kunjungan target per guru/staf + reimburse (hanya lihat) =====
+function renderKunjunganGuruKS(container, opts) {
+  const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+  const PERAN = { guru: 'Guru/Staf', panitia: 'Panitia', admin: 'Admin' };
+  let rows = [], loaded = false, q = '';
+  const wrap = el(`
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Kunjungan Target per Guru/Staf</h3>
+          <p class="text-xs text-slate-500 max-w-xl">Semua waktu. Reimburse dihitung satu per petugas per tanggal kunjungan; rupiah adalah nominal reimburse yang sudah dibayar. Hanya untuk dilihat.</p>
+        </div>
+        <div class="flex gap-2">
+          <input id="kgQ" type="search" placeholder="Cari nama..." aria-label="Cari nama" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm w-40 sm:w-52">
+          <button id="kgRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
+        </div>
+      </div>
+      <div id="kgBody" class="overflow-x-auto"></div>
+    </div>`);
+  const n = (a, k) => a.reduce((t, r) => t + Number(r[k] || 0), 0);
+  function draw() {
+    const body = wrap.querySelector('#kgBody');
+    if (!loaded) { body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    const list = rows.filter(r => !q || String(r.nama).toLowerCase().includes(q));
+    if (!list.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada nama yang cocok.' : 'Belum ada data kunjungan.'}</p>`; return; }
+    const c = 'text-center', th = (t, k) => `<th class="px-3 py-2 ${k || 'text-left'}">${t}</th>`;
+    const tot = list.length;
+    body.innerHTML = `<table class="grid-table text-sm min-w-full">
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No', c) + th('Nama Guru/Staf') + th('Peran') + th('Total Kunjungan', c) + th('Target Unik', c) + th('Fix', c) + th('Ragu', c) + th('Tidak Berminat', c) + th('Belum Ada Hasil', c) + th('Reimburse (Hari)', c) + th('Sudah Dibayar', c) + th('Rupiah Keluar', 'text-right')}</tr></thead>
+      <tbody class="text-slate-800 dark:text-slate-100">${list.map((r, i) => `<tr>
+        <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran || '')}</td>
+        <td class="px-3 py-2 ${c} font-bold">${r.kunjungan}</td><td class="px-3 py-2 ${c}">${r.target_unik}</td>
+        <td class="px-3 py-2 ${c} text-emerald-700 dark:text-emerald-300 font-bold">${r.fix}</td><td class="px-3 py-2 ${c} text-amber-700 dark:text-amber-300 font-bold">${r.ragu}</td>
+        <td class="px-3 py-2 ${c} text-rose-700 dark:text-rose-300 font-bold">${r.tidak_berminat}</td><td class="px-3 py-2 ${c}">${r.belum}</td>
+        <td class="px-3 py-2 ${c}">${r.reimburse}</td><td class="px-3 py-2 ${c}">${r.reimburse_dibayar}</td>
+        <td class="px-3 py-2 text-right whitespace-nowrap">${rp(r.rupiah)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr class="bg-slate-100 dark:bg-slate-800 font-extrabold text-slate-900 dark:text-white">
+        <td class="px-3 py-2" colspan="3">TOTAL (${tot} orang)</td><td class="px-3 py-2 ${c}">${n(list, 'kunjungan')}</td><td class="px-3 py-2 ${c}">${n(list, 'target_unik')}</td>
+        <td class="px-3 py-2 ${c}">${n(list, 'fix')}</td><td class="px-3 py-2 ${c}">${n(list, 'ragu')}</td><td class="px-3 py-2 ${c}">${n(list, 'tidak_berminat')}</td><td class="px-3 py-2 ${c}">${n(list, 'belum')}</td>
+        <td class="px-3 py-2 ${c}">${n(list, 'reimburse')}</td><td class="px-3 py-2 ${c}">${n(list, 'reimburse_dibayar')}</td><td class="px-3 py-2 text-right whitespace-nowrap">${rp(n(list, 'rupiah'))}</td></tr></tfoot></table>`;
+  }
+  async function load() {
+    loaded = false; draw();
+    try { const d = await callRpc('spmb_rekap_kunjungan_guru', { p_pass: opts.pass() }); rows = Array.isArray(d) ? d : []; }
+    catch (err) { rows = []; rpcFail('Gagal memuat rekap kunjungan. Pastikan setup_rekap_kunjungan_guru.sql sudah dijalankan.', err); }
+    loaded = true; draw();
+  }
+  wrap.querySelector('#kgQ').oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+  wrap.querySelector('#kgRefresh').onclick = load;
+  container.replaceChildren(wrap);
+  load();
+}
+
 // ===== Pengeluaran reimburse per minggu (Admin Keuangan: lihat + download; Kepala Sekolah: hanya lihat) =====
 function renderPengeluaran(container, opts) {
   const DAY = 86400000;
@@ -4893,7 +4946,7 @@ function viewStaf(kind) {
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
   const stabs = isGuru
     ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'pengeluaran', l: 'Pengeluaran' }];
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'kunjunganGuru', l: 'Kunjungan Guru' }, { id: 'pengeluaran', l: 'Pengeluaran' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
@@ -4953,6 +5006,7 @@ function viewStaf(kind) {
       <div id="tabTarget" class="hidden"></div>
       <div id="tabDaftarTarget" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       <div id="tabRiwayatStaf" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
+      ${isGuru ? '' : '<div id="tabKunjunganGuru" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>'}
       ${isGuru ? '' : '<div id="tabPengeluaran" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>'}
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
         <a href="${esc(buildPortalLink('panitia'))}" target="_blank" rel="noopener" class="font-bold underline">Panitia</a> •
@@ -5362,6 +5416,7 @@ function viewStaf(kind) {
     }
     wrap.querySelector('#tabRiwayatStaf').classList.toggle('hidden', t !== 'riwayat');
     if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru });
+    { const tk = wrap.querySelector('#tabKunjunganGuru'); if (tk) { tk.classList.toggle('hidden', t !== 'kunjunganGuru'); if (t === 'kunjunganGuru') renderKunjunganGuruKS(tk, { pass: () => ssoPass(kind) }); } }
     { const tp = wrap.querySelector('#tabPengeluaran'); if (tp) { tp.classList.toggle('hidden', t !== 'pengeluaran'); if (t === 'pengeluaran') renderPengeluaran(tp, { pass: () => ssoPass(kind), unduh: false }); } }
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
