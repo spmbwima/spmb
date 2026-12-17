@@ -2003,7 +2003,7 @@ function viewAdmin() {
   // Dua tab utama: Admin Utama (pengelolaan SPMB) dan Admin Keuangan (fee sponsor & reimburse kunjungan)
   const GROUPS = {
     utama: { l: 'Admin Utama', tabs: [{id:'form', l:'Form Builder'},{id:'data', l:'Data (CSV)'},{id:'guru_siswa', l:'Data Guru/Siswa'},{id:'target', l:'Target Siswa'},{id:'smp', l:'Data SMP'},{id:'kepsek', l:'Nomor WA Kepsek'},{id:'wagroup', l:'Grup WA Siswa Baru'},{id:'slideshow', l:'Slideshow'},{id:'settings', l:'Pengaturan'}] },
-    keuangan: { l: 'Admin Keuangan', tabs: [{id:'fee', l:'Fee Sponsor'},{id:'kunjungan', l:'Reimburse Kunjungan'}] }
+    keuangan: { l: 'Admin Keuangan', tabs: [{id:'fee', l:'Fee Sponsor'},{id:'kunjungan', l:'Reimburse Kunjungan'},{id:'pengeluaran', l:'Pengeluaran'}] }
   };
   const groupOf = id => Object.keys(GROUPS).find(g => GROUPS[g].tabs.some(t => t.id === id));
   const groupTab = { utama: 'form', keuangan: 'fee' };   // tab terakhir yang dibuka di tiap tab utama
@@ -2045,6 +2045,7 @@ function viewAdmin() {
     if(activeTab==='target') renderTargetAdmin(c);
     if(activeTab==='fee') renderFeeAdmin(c);
     if(activeTab==='kunjungan') renderKunjunganAdmin(c);
+    if(activeTab==='pengeluaran') renderPengeluaran(c, { pass: () => authPass('admin'), unduh: true });
     if(activeTab==='smp') renderSmpAdmin(c);
     if(activeTab==='kepsek') renderKepsekAdmin(c);
     if(activeTab==='wagroup') renderWaGroupAdmin(c);
@@ -2417,6 +2418,9 @@ function buildAndDownloadXlsx(aoa, sheetName, filename, opts) {
         ws.getRow(r).getCell(Number(ci) + 1).dataValidation = { type: 'list', allowBlank: true, formulae: [joined] };
       }
     });
+    (opts.numCols || []).forEach(ci => { for (let r = 2; r <= rows.length + 1; r++) ws.getRow(r).getCell(Number(ci) + 1).numFmt = '#,##0'; });
+    (opts.rightCols || []).forEach(ci => { for (let r = 2; r <= rows.length + 1; r++) ws.getRow(r).getCell(Number(ci) + 1).alignment = { vertical: 'middle', horizontal: 'right' }; });
+    if (opts.boldLastRow && body.length) { const lr = ws.getRow(rows.length + 1); for (let c = 1; c <= headers.length; c++) { const cell = lr.getCell(c); cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } }; } }
     // Kolom berformat Teks (agar angka berawalan 0 seperti NISN/No. HP tidak hilang nolnya)
     (opts.textCols || []).forEach(ci => { for (let r = 2; r <= 1000; r++) ws.getRow(r).getCell(Number(ci) + 1).numFmt = '@'; });
     // Sheet petunjuk (di belakang, agar impor tetap membaca sheet pertama)
@@ -4348,7 +4352,7 @@ function renderKunjunganAdmin(container) {
   const fmtHariTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
   const fmtJam = t => new Date(wibMs(t)).toLocaleTimeString('id-ID', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).replace('.', ':');
   let weekStart = thisWeek(), semua = false, visits = [], tmap = new Map(), loaded = false;
-  let paid = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
+  let paid = new Map(), nom = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
   const pilih = new Set();   // baris reimburse yang dicentang
   const inWeek = v => { const m = wibMs(v.visited_at); return m >= weekStart && m < weekStart + 7 * DAY; };
   const current = () => semua ? visits : visits.filter(inWeek);
@@ -4399,7 +4403,7 @@ function renderKunjunganAdmin(container) {
       const sid = String(v.target_id);
       if (!r.targets.has(sid)) { r.targets.add(sid); r.names.push(tnama(v)); }
     });
-    return [...m.values()].map(r => Object.assign(r, { bayar: paid.get(r.id) || null }))
+    return [...m.values()].map(r => Object.assign(r, { bayar: paid.get(r.id) || null, nominal: nom.has(r.id) ? nom.get(r.id) : null }))
       .sort((a, b) => String(a.nama).localeCompare(String(b.nama)) || a.tgl.localeCompare(b.tgl));
   }
   const fmtBayar = t => `${esc(fmtHariTgl(wibMs(t)))}, ${esc(fmtJam(t))} WIB`;
@@ -4408,15 +4412,20 @@ function renderKunjunganAdmin(container) {
     const all = rekapReimburse(list);
     rbRows = filterBayar === 'sudah' ? all.filter(r => r.bayar) : filterBayar === 'belum' ? all.filter(r => !r.bayar) : all;
     const nSudah = all.filter(r => r.bayar).length, nBelum = all.length - nSudah;
+    const totNom = all.filter(r => r.bayar).reduce((a, r) => a + (r.nominal || 0), 0);
+    const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+    const inpNom = (i, r) => `<input type="number" min="0" step="500" inputmode="numeric" data-knom="${i}" value="${r.nominal === null ? '' : r.nominal}" placeholder="20000" aria-label="Nominal rupiah" class="w-28 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm text-right">`;
     const warn = reimbOk ? '' : '<p class="text-sm font-semibold text-rose-600 mb-3">Data reimburse belum bisa dimuat/disimpan. Jalankan setup_reimburse_kunjungan.sql di Supabase SQL Editor, lalu klik Muat Ulang.</p>';
-    const cards = `<div class="grid grid-cols-3 gap-2 mb-3">
+    const cards = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
       <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-center"><p class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Total Reimburse</p><p class="text-2xl font-extrabold text-slate-900 dark:text-white">${all.length}</p></div>
       <div class="rounded-xl border border-amber-300 dark:border-amber-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-amber-700 dark:text-amber-300">Belum Dibayar</p><p class="text-2xl font-extrabold text-amber-700 dark:text-amber-300">${nBelum}</p></div>
       <div class="rounded-xl border border-emerald-300 dark:border-emerald-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Sudah Dibayar</p><p class="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">${nSudah}</p></div>
+      <div class="rounded-xl border border-indigo-300 dark:border-indigo-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-indigo-700 dark:text-indigo-300">Rupiah Keluar</p><p class="text-xl font-extrabold text-indigo-700 dark:text-indigo-300">${rp(totNom)}</p></div>
     </div>`;
     const filt = `<div class="flex flex-wrap items-center gap-2 mb-3 text-xs font-bold">
       ${[['semua', 'Semua'], ['belum', 'Belum Dibayar'], ['sudah', 'Sudah Dibayar']].map(([k, l]) => `<button type="button" data-kfilt="${k}" class="px-3 py-2 rounded-xl ${filterBayar === k ? 'bg-indigo-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'}">${l}</button>`).join('')}
       <span class="hidden sm:block flex-1"></span>
+       <button type="button" id="kjNomPilih" class="px-3 py-2 rounded-xl bg-indigo-500 text-white disabled:opacity-40">Isi Nominal (terpilih)</button>
       <button type="button" id="kjBayarPilih" class="px-3 py-2 rounded-xl bg-emerald-500 text-white disabled:opacity-40">Tandai Dibayar (terpilih)</button>
       <button type="button" id="kjBatalPilih" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 disabled:opacity-40">Batalkan (terpilih)</button>
     </div>`;
@@ -4436,12 +4445,13 @@ function renderKunjunganAdmin(container) {
             <p class="text-xs text-slate-500">${esc(fmtHariTgl(isoMs(r.tgl)))} • ${r.jumlah} kunjungan</p></div>
         </div>
         <p class="text-xs">${r.names.map(esc).join(', ')}</p>
+        <div class="flex items-center gap-2 text-xs font-bold">Nominal (Rp) ${inpNom(i, r)}</div>
         <div class="flex items-center justify-between gap-2">
           <div>${r.bayar ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>` : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</div>
           <button type="button" data-kbayar="${i}" class="px-3 py-2 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button>
         </div></div>`).join('');
     const detail = rbRows.length ? `<label class="md:hidden flex items-center gap-2 text-xs font-bold mb-2"><input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} class="w-5 h-5"> Pilih semua</label><div class="md:hidden space-y-3">${kartu}</div><div class="hidden md:block overflow-x-auto"><table class="grid-table text-sm min-w-full">
-      ${headRow(th(`<input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Target Dikunjungi') + th('Status', c) + th('', c))}
+      ${headRow(th(`<input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Target Dikunjungi') + th('Nominal (Rp)', c) + th('Status', c) + th('', c))}
       <tbody class="text-slate-800 dark:text-slate-100">${rbRows.map((r, i) => `<tr>
         <td class="px-3 py-2 ${c}"><input type="checkbox" data-kpilih="${i}" ${pilih.has(r.id) ? 'checked' : ''}></td>
         <td class="px-3 py-2 ${c}">${i + 1}</td>
@@ -4449,12 +4459,25 @@ function renderKunjunganAdmin(container) {
         <td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran)}</td>
         <td class="px-3 py-2 ${c}">${r.jumlah}</td>
         <td class="px-3 py-2 text-xs">${r.names.map(esc).join(', ')}</td>
+        <td class="px-3 py-2 ${c}">${inpNom(i, r)}</td>
         <td class="px-3 py-2 ${c}">${r.bayar
           ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>`
           : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</td>
         <td class="px-3 py-2 ${c}"><button type="button" data-kbayar="${i}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="text-sm text-slate-500">Tidak ada data untuk filter ini.</p>';
     return warn + cards + rekap + filt + detail;
+  }
+
+  async function setNominal(rows, val) {
+    if (!rows.length) return;
+    const n = (val === '' || val === null) ? null : Math.max(0, Math.round(Number(val)));
+    if (n !== null && !isFinite(n)) { toast('Nominal tidak valid', 'error'); return; }
+    try {
+      await callRpc('spmb_reimburse_nominal_set', { p_pass: authPass('admin'), p_items: rows.map(r => ({ key: r.key, tanggal: r.tgl, nama: r.nama, nominal: n })) });
+      rows.forEach(r => { if (n === null) nom.delete(r.id); else nom.set(r.id, n); });
+      toast(n === null ? 'Nominal dikosongkan' : 'Nominal tersimpan', 'success');
+      draw();
+    } catch (err) { rpcFail('Gagal menyimpan nominal. Pastikan setup_pengeluaran_reimburse.sql sudah dijalankan dan Anda masuk sebagai Admin.', err); draw(); }
   }
 
   async function setBayar(rows, dibayar) {
@@ -4485,9 +4508,12 @@ function renderKunjunganAdmin(container) {
       body.querySelectorAll('[data-kfilt]').forEach(b => b.onclick = () => { filterBayar = b.dataset.kfilt; draw(); });
       body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; setBayar([r], !r.bayar); });
       body.querySelectorAll('[data-kpilih]').forEach(b => b.onchange = () => { const r = rbRows[+b.dataset.kpilih]; if (b.checked) pilih.add(r.id); else pilih.delete(r.id); draw(); });
+      body.querySelectorAll('[data-knom]').forEach(b => b.onchange = () => setNominal([rbRows[+b.dataset.knom]], b.value.trim()));
       body.querySelectorAll('[data-kpilihsemua]').forEach(ps => ps.onchange = () => { rbRows.forEach(r => { if (ps.checked) pilih.add(r.id); else pilih.delete(r.id); }); draw(); });
       const dipilih = () => rbRows.filter(r => pilih.has(r.id));
       const bp = body.querySelector('#kjBayarPilih'), bb = body.querySelector('#kjBatalPilih');
+      const bn = body.querySelector('#kjNomPilih');
+      if (bn) { bn.disabled = !dipilih().length; bn.onclick = () => { const v = prompt(`Nominal rupiah untuk ${dipilih().length} reimburse terpilih (contoh: 20000):`); if (v === null) return; const t = v.replace(/[^0-9]/g, ''); if (t === '') { toast('Nominal tidak valid', 'error'); return; } setNominal(dipilih(), t); }; }
       if (bp) { bp.disabled = !dipilih().some(r => !r.bayar); bp.onclick = () => setBayar(dipilih().filter(r => !r.bayar), true); }
       if (bb) { bb.disabled = !dipilih().some(r => r.bayar); bb.onclick = () => setBayar(dipilih().filter(r => r.bayar), false); }
     }
@@ -4506,9 +4532,11 @@ function renderKunjunganAdmin(container) {
     // Status reimburse (hanya Admin; gagal dimuat tidak menghalangi data kunjungan)
     try {
       const rb = await callRpc('spmb_reimburse_list', { p_pass: authPass('admin') });
-      paid = new Map((Array.isArray(rb) ? rb : []).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), r]));
+      const lst = Array.isArray(rb) ? rb : [];
+      paid = new Map(lst.filter(r => r.dibayar_at).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), r]));
+      nom = new Map(lst.filter(r => r.nominal !== null && r.nominal !== undefined).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), Number(r.nominal)]));
       reimbOk = true;
-    } catch (err) { console.error(err); paid = new Map(); reimbOk = false; }
+    } catch (err) { console.error(err); paid = new Map(); nom = new Map(); reimbOk = false; }
     pilih.clear();
     loaded = true; draw();
   }
@@ -4523,10 +4551,69 @@ function renderKunjunganAdmin(container) {
     const iso = new Date(weekStart).toISOString().slice(0, 10);
     const rows = rekapReimburse(list).filter(r => filterBayar === 'sudah' ? r.bayar : filterBayar === 'belum' ? !r.bayar : true);
     if (!rows.length) { toast('Tidak ada data reimburse untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Target Dikunjungi', 'Status', 'Dibayar Pada']]
-      .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, r.names.join(', '), r.bayar ? 'Sudah Dibayar' : 'Belum Dibayar',
+    const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Target Dikunjungi', 'Nominal (Rp)', 'Status', 'Dibayar Pada']]
+      .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, r.names.join(', '), r.nominal === null ? '' : r.nominal, r.bayar ? 'Sudah Dibayar' : 'Belum Dibayar',
         r.bayar ? new Date(wibMs(r.bayar.dibayar_at)).toISOString().replace('T', ' ').slice(0, 16) + ' WIB' : '']));
-    buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`);
+    aoa.push(['', '', '', 'TOTAL', '', rows.reduce((a, r) => a + r.jumlah, 0), '', rows.filter(r => r.bayar).reduce((a, r) => a + (r.nominal || 0), 0), 'nominal sudah dibayar', '']);
+    buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`, { numCols: [7], boldLastRow: true });
+  };
+  container.replaceChildren(wrap);
+  load();
+}
+
+// ===== Pengeluaran reimburse per minggu (Admin Keuangan: lihat + download; Kepala Sekolah: hanya lihat) =====
+function renderPengeluaran(container, opts) {
+  const DAY = 86400000;
+  const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+  const isoMs = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const fmt = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  const periode = iso => `${fmt(isoMs(iso))} – ${fmt(isoMs(iso) + 6 * DAY)}`;
+  let rows = [], loaded = false;
+  const wrap = el(`
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Pengeluaran Reimburse Kunjungan</h3>
+          <p class="text-xs text-slate-500 max-w-xl">Rekap per minggu (Senin–Minggu). Rupiah keluar adalah total nominal reimburse yang sudah ditandai dibayar oleh Admin Keuangan.${opts.unduh ? '' : ' Tampilan ini hanya untuk dilihat.'}</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="pgRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
+          ${opts.unduh ? '<button id="pgXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>' : ''}
+        </div>
+      </div>
+      <div id="pgBody" class="overflow-x-auto"></div>
+    </div>`);
+  const sum = k => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+  function draw() {
+    const body = wrap.querySelector('#pgBody');
+    if (!loaded) { body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
+    if (!rows.length) { body.innerHTML = '<p class="text-sm text-slate-500">Belum ada data kunjungan.</p>'; return; }
+    const c = 'text-center', cr = 'text-right';
+    const th = (t, k) => `<th class="px-3 py-2 ${k || 'text-left'}">${t}</th>`;
+    body.innerHTML = `<table class="grid-table text-sm min-w-full">
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No', c) + th('Periode Minggu') + th('Jumlah Kunjungan', c) + th('Jumlah Fix', c) + th('Jumlah Rupiah Keluar', cr)}</tr></thead>
+      <tbody class="text-slate-800 dark:text-slate-100">${rows.map((r, i) => `<tr>
+        <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 whitespace-nowrap">${esc(periode(r.minggu))}</td>
+        <td class="px-3 py-2 ${c}">${Number(r.kunjungan)}</td><td class="px-3 py-2 ${c}">${Number(r.fix)}</td>
+        <td class="px-3 py-2 ${cr} whitespace-nowrap">${rp(r.rupiah)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr class="bg-slate-100 dark:bg-slate-800 font-extrabold text-slate-900 dark:text-white">
+        <td class="px-3 py-2" colspan="2">TOTAL SEMUA DATA</td><td class="px-3 py-2 ${c}">${sum('kunjungan')}</td><td class="px-3 py-2 ${c}">${sum('fix')}</td>
+        <td class="px-3 py-2 ${cr} whitespace-nowrap">${rp(sum('rupiah'))}</td></tr></tfoot></table>`;
+  }
+  async function load() {
+    loaded = false; draw();
+    try { const d = await callRpc('spmb_pengeluaran', { p_pass: opts.pass() }); rows = Array.isArray(d) ? d : []; }
+    catch (err) { rows = []; rpcFail('Gagal memuat data pengeluaran. Pastikan setup_pengeluaran_reimburse.sql sudah dijalankan.', err); }
+    loaded = true; draw();
+  }
+  wrap.querySelector('#pgRefresh').onclick = load;
+  const bx = wrap.querySelector('#pgXlsx');
+  if (bx) bx.onclick = () => {
+    if (!rows.length) { toast('Tidak ada data pengeluaran untuk diunduh', 'error'); return; }
+    const aoa = [['No', 'Periode Minggu', 'Jumlah Kunjungan', 'Jumlah Fix', 'Jumlah Rupiah Keluar']]
+      .concat(rows.map((r, i) => [i + 1, periode(r.minggu), Number(r.kunjungan), Number(r.fix), Number(r.rupiah)]));
+    aoa.push(['', 'TOTAL SEMUA DATA', sum('kunjungan'), sum('fix'), sum('rupiah')]);
+    buildAndDownloadXlsx(aoa, 'Pengeluaran', 'Pengeluaran_Reimburse_Kunjungan.xlsx', { numCols: [4], boldLastRow: true });
   };
   container.replaceChildren(wrap);
   load();
@@ -4806,7 +4893,7 @@ function viewStaf(kind) {
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
   const stabs = isGuru
     ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'riwayat', l: 'Riwayat Kunjungan' }];
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'pengeluaran', l: 'Pengeluaran' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
@@ -4866,6 +4953,7 @@ function viewStaf(kind) {
       <div id="tabTarget" class="hidden"></div>
       <div id="tabDaftarTarget" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       <div id="tabRiwayatStaf" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
+      ${isGuru ? '' : '<div id="tabPengeluaran" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>'}
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
         <a href="${esc(buildPortalLink('panitia'))}" target="_blank" rel="noopener" class="font-bold underline">Panitia</a> •
         <a href="${esc(buildPortalLink('admin'))}" target="_blank" rel="noopener" class="font-bold underline">Admin</a></p>
@@ -5274,6 +5362,7 @@ function viewStaf(kind) {
     }
     wrap.querySelector('#tabRiwayatStaf').classList.toggle('hidden', t !== 'riwayat');
     if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru });
+    { const tp = wrap.querySelector('#tabPengeluaran'); if (tp) { tp.classList.toggle('hidden', t !== 'pengeluaran'); if (t === 'pengeluaran') renderPengeluaran(tp, { pass: () => ssoPass(kind), unduh: false }); } }
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
     { const ts = wrap.querySelector('#tabSekolah'); if (ts) { ts.classList.toggle('hidden', t !== 'sekolah'); if (t === 'sekolah') drawSekolah(); } }
