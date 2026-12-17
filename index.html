@@ -4683,16 +4683,21 @@ function renderPengeluaran(container, opts) {
   const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
   const isoMs = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d); };
   const fmt = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
-  const periode = iso => `${fmt(isoMs(iso))} – ${fmt(isoMs(iso) + 6 * DAY)}`;
+  // Kolom "Uraian Pengeluaran": reimburse per minggu ATAU pengeluaran lain input Admin (guru/staf - keperluan - tanggal)
+  const uraian = r => r.jenis === 'lain'
+    ? `${r.nama} - ${r.keperluan} - pada tanggal ${fmt(isoMs(r.tgl))}`
+    : `Reimburse periode ${fmt(isoMs(r.tgl))} sampai ${fmt(isoMs(r.tgl) + 6 * DAY)}`;
+  const bolehTambah = !!opts.unduh;   // hanya Admin Keuangan
   let rows = [], loaded = false;
   const wrap = el(`
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Pengeluaran Reimburse Kunjungan</h3>
-          <p class="text-xs text-slate-500 max-w-xl">Rekap per minggu (Senin–Minggu). Rupiah keluar adalah total nominal reimburse yang sudah ditandai dibayar oleh Admin Keuangan.${opts.unduh ? '' : ' Tampilan ini hanya untuk dilihat.'}</p>
+          <p class="text-xs text-slate-500 max-w-xl">Reimburse dirinci per minggu (Senin–Minggu); nilainya total nominal reimburse yang sudah ditandai dibayar oleh Admin Keuangan. Pengeluaran lain dicatat Admin per tanggal.${opts.unduh ? '' : ' Tampilan ini hanya untuk dilihat.'}</p>
         </div>
         <div class="flex gap-2">
+          ${bolehTambah ? '<button id="pgAdd" type="button" class="px-3 py-2 bg-indigo-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">+ Tambah Pengeluaran</button>' : ''}
           <button id="pgRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
           ${opts.unduh ? '<button id="pgXlsx" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>' : ''}
         </div>
@@ -4703,31 +4708,90 @@ function renderPengeluaran(container, opts) {
   function draw() {
     const body = wrap.querySelector('#pgBody');
     if (!loaded) { body.innerHTML = '<p class="text-sm text-slate-500">Memuat...</p>'; return; }
-    if (!rows.length) { body.innerHTML = '<p class="text-sm text-slate-500">Belum ada data kunjungan.</p>'; return; }
+    if (!rows.length) { body.innerHTML = '<p class="text-sm text-slate-500">Belum ada data pengeluaran.</p>'; return; }
     const c = 'text-center', cr = 'text-right';
     const th = (t, k) => `<th class="px-3 py-2 ${k || 'text-left'}">${t}</th>`;
+    const sel = bolehTambah ? 1 : 0;
     body.innerHTML = `<table class="grid-table text-sm min-w-full">
-      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No', c) + th('Periode Minggu') + th('Jumlah Kunjungan', c) + th('Jumlah Fix', c) + th('Jumlah Rupiah Keluar', cr)}</tr></thead>
-      <tbody class="text-slate-800 dark:text-slate-100">${rows.map((r, i) => `<tr>
-        <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 whitespace-nowrap">${esc(periode(r.minggu))}</td>
-        <td class="px-3 py-2 ${c}">${Number(r.kunjungan)}</td><td class="px-3 py-2 ${c}">${Number(r.fix)}</td>
-        <td class="px-3 py-2 ${cr} whitespace-nowrap">${rp(r.rupiah)}</td></tr>`).join('')}</tbody>
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No', c) + th('Uraian Pengeluaran') + th('Jumlah Kunjungan', c) + th('Jumlah Fix', c) + th('Jumlah Rupiah Keluar', cr) + (bolehTambah ? th('', c) : '')}</tr></thead>
+      <tbody class="text-slate-800 dark:text-slate-100">${rows.map((r, i) => {
+        const lain = r.jenis === 'lain';
+        return `<tr>
+        <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 min-w-[16rem]">${esc(uraian(r))}</td>
+        <td class="px-3 py-2 ${c}">${lain ? '-' : Number(r.kunjungan)}</td><td class="px-3 py-2 ${c}">${lain ? '-' : Number(r.fix)}</td>
+        <td class="px-3 py-2 ${cr} whitespace-nowrap">${rp(r.rupiah)}</td>
+        ${bolehTambah ? `<td class="px-3 py-2 ${c}">${lain ? `<button type="button" data-pdel="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button>` : ''}</td>` : ''}</tr>`; }).join('')}</tbody>
       <tfoot><tr class="bg-slate-100 dark:bg-slate-800 font-extrabold text-slate-900 dark:text-white">
         <td class="px-3 py-2" colspan="2">TOTAL SEMUA DATA</td><td class="px-3 py-2 ${c}">${sum('kunjungan')}</td><td class="px-3 py-2 ${c}">${sum('fix')}</td>
-        <td class="px-3 py-2 ${cr} whitespace-nowrap">${rp(sum('rupiah'))}</td></tr></tfoot></table>`;
+        <td class="px-3 py-2 ${cr} whitespace-nowrap">${rp(sum('rupiah'))}</td>${bolehTambah ? '<td></td>' : ''}</tr></tfoot></table>`;
+    body.querySelectorAll('[data-pdel]').forEach(b => b.onclick = async () => {
+      const row = rows.find(x => String(x.id) === b.dataset.pdel); if (!row) return;
+      const ok = await confirmAction({ title: 'Hapus pengeluaran ini?', message: `${esc(uraian(row))}<br><b>${rp(row.rupiah)}</b> akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
+      if (!ok) return;
+      try { await callRpc('spmb_pengeluaran_delete', { p_pass: opts.pass(), p_id: String(row.id) }); toast('Pengeluaran dihapus', 'success'); load(); }
+      catch (err) { rpcFail('Gagal menghapus pengeluaran', err); }
+    });
   }
   async function load() {
     loaded = false; draw();
     try { const d = await callRpc('spmb_pengeluaran', { p_pass: opts.pass() }); rows = Array.isArray(d) ? d : []; }
-    catch (err) { rows = []; rpcFail('Gagal memuat data pengeluaran. Pastikan setup_pengeluaran_reimburse.sql sudah dijalankan.', err); }
+    catch (err) { rows = []; rpcFail('Gagal memuat data pengeluaran. Pastikan setup_pengeluaran_reimburse.sql dan setup_pengeluaran_lain.sql sudah dijalankan.', err); }
     loaded = true; draw();
   }
+  // Dialog Tambah Pengeluaran (Admin)
+  function bukaTambah() {
+    const hariIni = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);   // WIB
+    const nama = [...new Set((DB.getGuruSiswaList() || []).filter(it => it.jenis !== 'Siswa' && String(it.nama || '').trim()).map(it => String(it.nama).trim()))]
+      .sort((a, b) => a.localeCompare(b));
+    const lbl = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1';
+    const ov = el(`
+      <div class="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/70 p-4">
+        <div role="dialog" aria-modal="true" class="w-full max-w-lg mx-auto my-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-6 sm:p-8 space-y-6">
+          <div>
+            <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Tambah Pengeluaran</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Pengeluaran di luar reimburse kunjungan. Tampil di kolom Uraian Pengeluaran.</p>
+          </div>
+          <form id="pF" class="space-y-4">
+            <div><label class="${lbl}" for="pTgl">Tanggal</label><input id="pTgl" type="date" required value="${hariIni}" class="${INPUT_CLS}"></div>
+            <div><label class="${lbl}" for="pNama">Nama Guru/Staf</label><input id="pNama" type="text" required list="pNamaList" autocomplete="off" placeholder="Pilih atau ketik nama" class="${INPUT_CLS}"><datalist id="pNamaList">${nama.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+            <div><label class="${lbl}" for="pKep">Keperluan</label><input id="pKep" type="text" required maxlength="300" placeholder="Contoh: Beli bensin kunjungan" class="${INPUT_CLS}"></div>
+            <div><label class="${lbl}" for="pNom">Nominal (Rp)</label><input id="pNom" type="number" required min="1" step="500" inputmode="numeric" placeholder="20000" class="${INPUT_CLS}"></div>
+            <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button type="button" data-batal class="px-6 py-3 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Batal</button>
+              <button type="submit" class="px-8 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm shadow-lg shadow-emerald-500/30">Simpan</button>
+            </div>
+          </form>
+        </div>
+      </div>`);
+    const onKey = e => { if (e.key === 'Escape') tutup(); };
+    const tutup = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
+    document.addEventListener('keydown', onKey);
+    ov.onclick = e => { if (e.target === ov) tutup(); };
+    ov.querySelector('[data-batal]').onclick = tutup;
+    const pf = ov.querySelector('#pF');
+    pf.onsubmit = async e => {
+      e.preventDefault();
+      const data = { tanggal: pf.querySelector('#pTgl').value, nama: pf.querySelector('#pNama').value.trim(), keperluan: pf.querySelector('#pKep').value.trim(), nominal: Number(pf.querySelector('#pNom').value) };
+      const btn = pf.querySelector('button[type=submit]'), lb = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        await callRpc('spmb_pengeluaran_add', { p_pass: opts.pass(), p_row: data });
+        tutup(); toast('Pengeluaran tersimpan', 'success'); load();
+      } catch (err) {
+        rpcFail(err.message || 'Gagal menyimpan pengeluaran. Pastikan setup_pengeluaran_lain.sql sudah dijalankan.', err);
+        btn.disabled = false; btn.textContent = lb;
+      }
+    };
+    document.body.appendChild(ov);
+    ov.querySelector('#pNama').focus();
+  }
   wrap.querySelector('#pgRefresh').onclick = load;
+  const ba = wrap.querySelector('#pgAdd'); if (ba) ba.onclick = bukaTambah;
   const bx = wrap.querySelector('#pgXlsx');
   if (bx) bx.onclick = () => {
     if (!rows.length) { toast('Tidak ada data pengeluaran untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Periode Minggu', 'Jumlah Kunjungan', 'Jumlah Fix', 'Jumlah Rupiah Keluar']]
-      .concat(rows.map((r, i) => [i + 1, periode(r.minggu), Number(r.kunjungan), Number(r.fix), Number(r.rupiah)]));
+    const aoa = [['No', 'Uraian Pengeluaran', 'Jumlah Kunjungan', 'Jumlah Fix', 'Jumlah Rupiah Keluar']]
+      .concat(rows.map((r, i) => [i + 1, uraian(r), r.jenis === 'lain' ? '' : Number(r.kunjungan), r.jenis === 'lain' ? '' : Number(r.fix), Number(r.rupiah)]));
     aoa.push(['', 'TOTAL SEMUA DATA', sum('kunjungan'), sum('fix'), sum('rupiah')]);
     buildAndDownloadXlsx(aoa, 'Pengeluaran', 'Pengeluaran_Reimburse_Kunjungan.xlsx', { numCols: [4], boldLastRow: true });
   };
