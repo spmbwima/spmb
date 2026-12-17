@@ -4128,7 +4128,7 @@ function renderTargetAdmin(container, opts = {}) {
       const row = rows.find(x => String(x.id) === b.dataset.del); if (!row) return;
       const ok = await confirmAction({ title: 'Hapus target ini?', message: `Target <b>${esc(row.nama)}</b> (diinput ${esc(row.siswa_nama)}) akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
       if (!ok) return;
-      try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); load(); }
+      try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); load(true); }
       catch (err) { rpcFail('Gagal menghapus target', err); }
     });
   }
@@ -4173,8 +4173,10 @@ function renderTargetAdmin(container, opts = {}) {
       </tr>`).join('')}</tbody></table>`;
     pasangHapus(body);
   }
-  async function load() {
-    loaded = false; draw();
+  // senyap = true: muat ulang di latar tanpa layar "Memuat..." (tabel tidak mengecil, jadi layar tidak melompat ke dasar tabel)
+  async function load(senyap) {
+    senyap = senyap === true;
+    if (!senyap) { loaded = false; draw(); }
     try { const d = await callRpc(listFn, { p_pass: passFn() }); rows = Array.isArray(d) ? d : []; }
     catch (err) { rows = []; rpcFail('Gagal memuat target. Pastikan setup_portal_siswa.sql sudah dijalankan.', err); }
     try {   // kunjungan terbaru tiap target; bila SQL belum dijalankan, daftar tetap tampil tanpa tombol Kunjungi
@@ -4183,10 +4185,11 @@ function renderTargetAdmin(container, opts = {}) {
       (Array.isArray(d) ? d : []).forEach(k => { const t = String(k.target_id); if (!kj.has(t)) kj.set(t, k); if (!riw.has(t)) riw.set(t, []); riw.get(t).push(k); });
       kjAktif = true;
     } catch (err) { console.error(err); kj = new Map(); riw = new Map(); kjAktif = false; toast('Tombol Kunjungi belum aktif. Jalankan setup_target_kunjungan.sql di Supabase.', 'error'); }
-    loaded = true; draw();
+    loaded = true;
+    if (senyap) tetapDiLayar(null, draw); else draw();
   }
   wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
-  wrap.querySelector('#tgRefresh').onclick = load;
+  wrap.querySelector('#tgRefresh').onclick = () => load();
   const tgAdd = wrap.querySelector('#tgAdd');
   if (tgAdd) tgAdd.onclick = () => bukaTambah();
   // Guru/staf menambah target baru (dialog form sama dengan Portal Siswa)
@@ -4231,7 +4234,7 @@ function renderTargetAdmin(container, opts = {}) {
       try {
         const r = await callRpc('spmb_target_add_guru', { p_pass: passFn(), p_row: data });
         tutup(); toast('Target tersimpan', 'success');
-        await load();   // muat ulang: penanda "berpotensi sama" pada baris lain ikut diperbarui
+        await load(true);   // muat ulang senyap: penanda "berpotensi sama" ikut diperbarui, posisi layar tetap
         if (adaMirip(r)) {
           confirmAction({ title: 'Tersimpan, tetapi berpotensi sama', message: `<b>${esc(r.nama)}</b>${r.input_ke ? ` (input ke-${r.input_ke} dari ${r.input_total})` : ''} berpotensi sama dengan:<br>${r.mirip.map(m => '• ' + miripKalimat(r, m, true)).join('<br>')}`, okLabel: 'Mengerti', hideCancel: true });
         } else if (adaDaftar(r)) {
@@ -4243,7 +4246,7 @@ function renderTargetAdmin(container, opts = {}) {
       }
     };
     document.body.appendChild(ov);
-    ov.querySelector('input[name="nama"]').focus();
+    ov.querySelector('input[name="nama"]').focus({ preventScroll: true });
   }
   wrap.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { kelompok = b.dataset.mode === 'kelompok'; draw(); });
   wrap.querySelectorAll('[data-f]').forEach(sel => sel.onchange = () => {
@@ -4728,12 +4731,12 @@ function renderPengeluaran(container, opts) {
       const row = rows.find(x => String(x.id) === b.dataset.pdel); if (!row) return;
       const ok = await confirmAction({ title: 'Hapus pengeluaran ini?', message: `${esc(uraian(row))}<br><b>${rp(row.rupiah)}</b> akan dihapus permanen.`, okLabel: 'Ya, Hapus', tone: 'danger' });
       if (!ok) return;
-      try { await callRpc('spmb_pengeluaran_delete', { p_pass: opts.pass(), p_id: String(row.id) }); toast('Pengeluaran dihapus', 'success'); load(); }
+      try { await callRpc('spmb_pengeluaran_delete', { p_pass: opts.pass(), p_id: String(row.id) }); toast('Pengeluaran dihapus', 'success'); load(true); }
       catch (err) { rpcFail('Gagal menghapus pengeluaran', err); }
     });
   }
-  async function load() {
-    loaded = false; draw();
+  async function load(senyap) {
+    if (senyap !== true) { loaded = false; draw(); }
     try { const d = await callRpc('spmb_pengeluaran', { p_pass: opts.pass() }); rows = Array.isArray(d) ? d : []; }
     catch (err) { rows = []; rpcFail('Gagal memuat data pengeluaran. Pastikan setup_pengeluaran_reimburse.sql dan setup_pengeluaran_lain.sql sudah dijalankan.', err); }
     loaded = true; draw();
@@ -4741,7 +4744,9 @@ function renderPengeluaran(container, opts) {
   // Dialog Tambah Pengeluaran (Admin)
   function bukaTambah() {
     const hariIni = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);   // WIB
-    const nama = [...new Set((DB.getGuruSiswaList() || []).filter(it => it.jenis !== 'Siswa' && String(it.nama || '').trim()).map(it => String(it.nama).trim()))]
+    // Saran nama: Data Guru/Siswa (selain siswa) + nama yang pernah dicatat di pengeluaran ini; staf yang belum ada boleh diketik manual
+    const nama = [...new Set((DB.getGuruSiswaList() || []).filter(it => it.jenis !== 'Siswa' && String(it.nama || '').trim()).map(it => String(it.nama).trim())
+      .concat(rows.filter(r => r.jenis === 'lain' && String(r.nama || '').trim()).map(r => String(r.nama).trim())))]
       .sort((a, b) => a.localeCompare(b));
     const lbl = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1';
     const ov = el(`
@@ -4753,7 +4758,7 @@ function renderPengeluaran(container, opts) {
           </div>
           <form id="pF" class="space-y-4">
             <div><label class="${lbl}" for="pTgl">Tanggal</label><input id="pTgl" type="date" required value="${hariIni}" class="${INPUT_CLS}"></div>
-            <div><label class="${lbl}" for="pNama">Nama Guru/Staf</label><input id="pNama" type="text" required list="pNamaList" autocomplete="off" placeholder="Pilih atau ketik nama" class="${INPUT_CLS}"><datalist id="pNamaList">${nama.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+            <div><label class="${lbl}" for="pNama">Nama Guru/Staf</label><input id="pNama" type="text" required list="pNamaList" autocomplete="off" placeholder="Pilih atau ketik nama" class="${INPUT_CLS}"><datalist id="pNamaList">${nama.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist><p class="text-[11px] text-slate-500 mt-1">Nama staf tidak muncul? Ketik manual, atau jalankan <b>Sinkron dari Rapor</b> di Data Guru/Siswa.</p></div>
             <div><label class="${lbl}" for="pKep">Keperluan</label><input id="pKep" type="text" required maxlength="300" placeholder="Contoh: Beli bensin kunjungan" class="${INPUT_CLS}"></div>
             <div><label class="${lbl}" for="pNom">Nominal (Rp)</label><input id="pNom" type="number" required min="1" step="500" inputmode="numeric" placeholder="20000" class="${INPUT_CLS}"></div>
             <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
@@ -4776,7 +4781,7 @@ function renderPengeluaran(container, opts) {
       btn.disabled = true; btn.textContent = 'Menyimpan...';
       try {
         await callRpc('spmb_pengeluaran_add', { p_pass: opts.pass(), p_row: data });
-        tutup(); toast('Pengeluaran tersimpan', 'success'); load();
+        tutup(); toast('Pengeluaran tersimpan', 'success'); load(true);
       } catch (err) {
         rpcFail(err.message || 'Gagal menyimpan pengeluaran. Pastikan setup_pengeluaran_lain.sql sudah dijalankan.', err);
         btn.disabled = false; btn.textContent = lb;
@@ -4785,7 +4790,7 @@ function renderPengeluaran(container, opts) {
     document.body.appendChild(ov);
     ov.querySelector('#pNama').focus();
   }
-  wrap.querySelector('#pgRefresh').onclick = load;
+  wrap.querySelector('#pgRefresh').onclick = () => load();
   const ba = wrap.querySelector('#pgAdd'); if (ba) ba.onclick = bukaTambah;
   const bx = wrap.querySelector('#pgXlsx');
   if (bx) bx.onclick = () => {
