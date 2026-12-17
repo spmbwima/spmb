@@ -4946,7 +4946,7 @@ function viewStaf(kind) {
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
   const stabs = isGuru
     ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'kunjunganGuru', l: 'Kunjungan Guru' }, { id: 'pengeluaran', l: 'Pengeluaran' }];
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'kunjunganGuru', l: 'Kunjungan Guru' }, { id: 'pengeluaran', l: 'Pengeluaran' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
