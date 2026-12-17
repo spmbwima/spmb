@@ -4570,7 +4570,7 @@ function renderKunjunganGuruKS(container, opts) {
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
-          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Kunjungan Target per Guru/Staf</h3>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Pengeluaran Kunjungan Guru</h3>
           <p class="text-xs text-slate-500 max-w-xl">Semua waktu. Reimburse dihitung satu per petugas per tanggal kunjungan; rupiah adalah nominal reimburse yang sudah dibayar. Hanya untuk dilihat.</p>
         </div>
         <div class="flex gap-2">
@@ -4946,7 +4946,7 @@ function viewStaf(kind) {
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
   const stabs = isGuru
     ? [{ id: 'daftarTarget', l: 'Target' }].concat(kelasList.length ? [{ id: 'target', l: 'Target Kelas' }] : [], [{ id: 'riwayat', l: 'Riwayat Kunjungan' }, { id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }])
-    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'kunjunganGuru', l: 'Kunjungan Guru' }, { id: 'pengeluaran', l: 'Pengeluaran' }];
+    : [{ id: 'rekap', l: 'Rekapitulasi' }, { id: 'list', l: 'Data Pendaftar' }, { id: 'guru', l: 'Rekap per Guru' }, { id: 'sekolah', l: 'Jumlah per Sekolah' }, { id: 'kunjunganGuru', l: 'Pengeluaran Kunjungan Guru' }];
 
   const mine = s => isGuru && !!s.ownerId && s.ownerId === me.id;
   const sumber = s => s.ownerNama ? 'Guru: ' + s.ownerNama : (s.source === 'import' ? 'Impor Excel' : s.source === 'panitia' ? 'Panitia' : 'Online (siswa)');
@@ -5007,7 +5007,6 @@ function viewStaf(kind) {
       <div id="tabDaftarTarget" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       <div id="tabRiwayatStaf" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>
       ${isGuru ? '' : '<div id="tabKunjunganGuru" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>'}
-      ${isGuru ? '' : '<div id="tabPengeluaran" class="hidden glass-panel rounded-3xl p-6 shadow-sm"></div>'}
       <p class="text-xs text-slate-500 dark:text-slate-400 text-center">Panitia / Admin SPMB? Login manual:
         <a href="${esc(buildPortalLink('panitia'))}" target="_blank" rel="noopener" class="font-bold underline">Panitia</a> •
         <a href="${esc(buildPortalLink('admin'))}" target="_blank" rel="noopener" class="font-bold underline">Admin</a></p>
@@ -5417,7 +5416,6 @@ function viewStaf(kind) {
     wrap.querySelector('#tabRiwayatStaf').classList.toggle('hidden', t !== 'riwayat');
     if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru });
     { const tk = wrap.querySelector('#tabKunjunganGuru'); if (tk) { tk.classList.toggle('hidden', t !== 'kunjunganGuru'); if (t === 'kunjunganGuru') renderKunjunganGuruKS(tk, { pass: () => ssoPass(kind) }); } }
-    { const tp = wrap.querySelector('#tabPengeluaran'); if (tp) { tp.classList.toggle('hidden', t !== 'pengeluaran'); if (t === 'pengeluaran') renderPengeluaran(tp, { pass: () => ssoPass(kind), unduh: false }); } }
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
     { const ts = wrap.querySelector('#tabSekolah'); if (ts) { ts.classList.toggle('hidden', t !== 'sekolah'); if (t === 'sekolah') drawSekolah(); } }
