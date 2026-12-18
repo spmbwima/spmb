@@ -4432,7 +4432,7 @@ function renderKunjunganAdmin(container) {
   const fmtHariTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
   const fmtJam = t => new Date(wibMs(t)).toLocaleTimeString('id-ID', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).replace('.', ':');
   let weekStart = thisWeek(), semua = false, visits = [], tmap = new Map(), loaded = false;
-  let paid = new Map(), nom = new Map(), tanpa = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
+  let rekapTampil = false, paid = new Map(), nom = new Map(), tanpa = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
   const pilih = new Set();   // baris reimburse yang dicentang
   const inWeek = v => { const m = wibMs(v.visited_at); return m >= weekStart && m < weekStart + 7 * DAY; };
   const current = () => semua ? visits : visits.filter(inWeek);
@@ -4534,9 +4534,10 @@ function renderKunjunganAdmin(container) {
     const per = new Map();
     all.forEach(r => { if (!per.has(r.key)) per.set(r.key, { nama: r.nama, peran: r.peran, hari: 0, sudah: 0, tanpa: 0 }); const p = per.get(r.key); p.hari++; if (r.bayar) p.sudah++; else if (r.tanpa) p.tanpa++; });
     const c = 'text-center';
-    const rekap = per.size ? `<table class="grid-table text-sm min-w-full mb-4">
+    const rekapTabel = per.size ? `<table class="grid-table text-sm min-w-full mb-4">
       ${headRow(th('Petugas') + th('Peran') + th('Hari Kunjungan', c) + th('Sudah Dibayar', c) + th('Tanpa Reimburse', c) + th('Belum Dibayar', c))}
       <tbody class="text-slate-800 dark:text-slate-100">${[...per.values()].sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(p => `<tr><td class="px-3 py-2 font-semibold">${esc(p.nama)}</td><td class="px-3 py-2">${esc(PERAN[p.peran] || p.peran)}</td><td class="px-3 py-2 ${c}">${p.hari}</td><td class="px-3 py-2 ${c}">${p.sudah}</td><td class="px-3 py-2 ${c}">${p.tanpa}</td><td class="px-3 py-2 ${c} font-bold">${p.hari - p.sudah - p.tanpa}</td></tr>`).join('')}</tbody></table>` : '';
+    const rekap = per.size ? `<div class="mb-3"><button type="button" data-krekap class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs uppercase">${rekapTampil ? 'Sembunyikan' : 'Tampilkan'} Detail Kunjungan Guru</button></div>${rekapTampil ? rekapTabel : ''}` : '';
     if (!all.length) return warn + cards + '<p class="text-sm text-slate-500">Belum ada kunjungan pada periode ini.</p>';
     const semuaDipilih = rbRows.length && rbRows.every(r => pilih.has(r.id));
     const kartu = rbRows.map((r, i) => `<div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 text-sm text-slate-800 dark:text-slate-100">
@@ -4625,6 +4626,7 @@ function renderKunjunganAdmin(container) {
     info.textContent = `${pakaiMinggu ? 'Minggu ' + weekLabel() : 'Semua waktu'} • ${list.length} kunjungan • ${new Set(list.map(v => keyOf(v))).size} petugas • ${new Set(list.map(v => keyOf(v) + '|' + tglIso(v))).size} reimburse (petugas per tanggal)`;
     body.innerHTML = drawReimburse(list);
     {
+      body.querySelectorAll('[data-krekap]').forEach(b => b.onclick = () => { rekapTampil = !rekapTampil; draw(); });
       body.querySelectorAll('[data-kfilt]').forEach(b => b.onclick = () => { filterBayar = b.dataset.kfilt; draw(); });
       body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; if (r.tanpa && !r.bayar) setTanpa([r], false); else setBayar([r], !r.bayar); });
       body.querySelectorAll('[data-ktanpa]').forEach(b => b.onclick = () => setTanpa([rbRows[+b.dataset.ktanpa]], true));
