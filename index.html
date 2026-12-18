@@ -4321,10 +4321,11 @@ function renderRiwayatKunjungan(container, opts) {
   let rows = [], loaded = false, gagal = false, q = '', st = '', petugas = '', rbf = '';
   // Reimburse dihitung per petugas per tanggal (WIB); status diisi Admin Keuangan (lihat setup_reimburse_kunjungan.sql)
   const adaRb = x => 'reimburse_dibayar_at' in x;
-  const rbKey = x => !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'sudah' : 'belum';
+  const rbKey = x => !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'sudah' : x.reimburse_tanpa ? 'tanpa' : 'belum';
   const hariKey = x => ((x.akun_id ? String(x.akun_id).replace(/^rapor_[gp]_/, '') : 'n:' + x.akun_nama)) + '|' + new Date(x.visited_at).toLocaleDateString('en-CA', WIB);
   const rbBadge = x => !adaRb(x) ? '<span class="text-[11px] text-slate-400">-</span>' : x.reimburse_dibayar_at
     ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${esc(new Date(x.reimburse_dibayar_at).toLocaleDateString('id-ID', { ...WIB, day: 'numeric', month: 'short', year: 'numeric' }))}</span>`
+    : x.reimburse_tanpa ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300">Tanpa Reimburse</span>${x.reimburse_tanpa_alasan ? `<br><span class="text-[10px] text-slate-500">${esc(x.reimburse_tanpa_alasan)}</span>` : ''}`
     : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>';
 
   const wrap = el(`
@@ -4343,7 +4344,7 @@ function renderRiwayatKunjungan(container, opts) {
         <input data-r="q" type="text" placeholder="Cari nama target, sekolah, atau desa..." class="${inp} w-full sm:w-80">
         ${semua ? `<select data-r="petugas" aria-label="Petugas" class="${inp}"></select>` : ''}
         <select data-r="st" aria-label="Hasil kunjungan" class="${inp}"><option value="">Semua hasil</option>${Object.entries(ST).map(([k, o]) => `<option value="${k}">${o[0]}</option>`).join('')}</select>
-        <select data-r="rb" aria-label="Status reimburse" class="${inp}"><option value="">Semua status reimburse</option><option value="belum">Reimburse belum dibayar</option><option value="sudah">Reimburse sudah dibayar</option></select>
+        <select data-r="rb" aria-label="Status reimburse" class="${inp}"><option value="">Semua status reimburse</option><option value="belum">Reimburse belum dibayar</option><option value="sudah">Reimburse sudah dibayar</option><option value="tanpa">Tanpa reimburse</option></select>
       </div>
       <p data-r="info" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></p>
       <div data-r="body" class="overflow-x-auto"></div>
@@ -4362,7 +4363,7 @@ function renderRiwayatKunjungan(container, opts) {
     v.forEach(x => n[stKey(x)]++);
     const hr = new Map(); v.forEach(x => hr.set(hariKey(x), rbKey(x)));
     info.textContent = `${v.length} kunjungan • ${new Set(v.map(x => String(x.target_id))).size} target • ` + Object.entries(ST).map(([k, o]) => `${o[0]} ${n[k]}`).join(' • ')
-      + (v.some(adaRb) ? ` • Reimburse ${hr.size} tanggal (${[...hr.values()].filter(z => z === 'sudah').length} sudah dibayar, ${[...hr.values()].filter(z => z === 'belum').length} belum)` : '');
+      + (v.some(adaRb) ? ` • Reimburse ${hr.size} tanggal (${[...hr.values()].filter(z => z === 'sudah').length} sudah dibayar, ${[...hr.values()].filter(z => z === 'belum').length} belum, ${[...hr.values()].filter(z => z === 'tanpa').length} tanpa reimburse)` : '');
     if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada kunjungan yang cocok dengan pencarian.' : 'Belum ada kunjungan. Kunjungan tercatat setelah tombol Kunjungi di daftar Target ditekan.'}</p>`; return; }
     const th = t => `<th class="px-3 py-2 text-left">${t}</th>`;
     const kartu = v.map((x, i) => `<div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 text-sm text-slate-800 dark:text-slate-100">
@@ -4411,7 +4412,7 @@ function renderRiwayatKunjungan(container, opts) {
     const v = tampil();
     if (!v.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
     const aoa = [['No', 'Hari, Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Hasil', 'Reimburse']];
-    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0], !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'Sudah Dibayar' : 'Belum Dibayar']));
+    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0], !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'Sudah Dibayar' : x.reimburse_tanpa ? 'Tanpa Reimburse' : 'Belum Dibayar']));
     buildAndDownloadXlsx(aoa, 'Riwayat Kunjungan', 'Riwayat_Kunjungan.xlsx');
   };
   container.replaceChildren(wrap);
@@ -4431,7 +4432,7 @@ function renderKunjunganAdmin(container) {
   const fmtHariTgl = ms => new Date(ms).toLocaleDateString('id-ID', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
   const fmtJam = t => new Date(wibMs(t)).toLocaleTimeString('id-ID', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' }).replace('.', ':');
   let weekStart = thisWeek(), semua = false, visits = [], tmap = new Map(), loaded = false;
-  let paid = new Map(), nom = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
+  let paid = new Map(), nom = new Map(), tanpa = new Map(), reimbOk = true, filterBayar = 'semua', rbRows = [];   // reimburse: paid = 'kunci|tanggal' -> data bayar
   const pilih = new Set();   // baris reimburse yang dicentang
   const inWeek = v => { const m = wibMs(v.visited_at); return m >= weekStart && m < weekStart + 7 * DAY; };
   const current = () => semua ? visits : visits.filter(inWeek);
@@ -4444,7 +4445,7 @@ function renderKunjunganAdmin(container) {
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Reimburse Transport Kunjungan</h3>
-          <p class="text-xs text-slate-500 max-w-xl">Satu petugas dihitung satu reimburse per tanggal kunjungan (WIB), berapa pun target yang dikunjungi pada tanggal itu. Minggu dihitung Senin–Minggu. Admin Keuangan menandai reimburse yang sudah dibayarkan.</p>
+          <p class="text-xs text-slate-500 max-w-xl">Satu petugas dihitung satu reimburse per tanggal kunjungan (WIB), berapa pun target yang dikunjungi pada tanggal itu. Minggu dihitung Senin–Minggu. Admin Keuangan menandai reimburse yang sudah dibayarkan, atau memilih <b>Tanpa Reimburse</b> untuk target yang datang sendiri / mendaftar lewat murid. Desa dan dusun yang dikunjungi ditampilkan di tiap baris.</p>
         </div>
         <div class="flex gap-2">
           <button id="kjRefresh" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
@@ -4477,44 +4478,65 @@ function renderKunjunganAdmin(container) {
     const m = new Map();
     list.forEach(v => {
       const key = keyOf(v), tgl = tglIso(v), id = key + '|' + tgl;
-      if (!m.has(id)) m.set(id, { id, key, tgl, nama: v.akun_nama, peran: v.akun_peran, jumlah: 0, targets: new Set(), names: [] });
+      if (!m.has(id)) m.set(id, { id, key, tgl, nama: v.akun_nama, peran: v.akun_peran, jumlah: 0, targets: new Set(), names: [], lok: new Map() });
       const r = m.get(id); r.jumlah++;
       const sid = String(v.target_id);
-      if (!r.targets.has(sid)) { r.targets.add(sid); r.names.push(tnama(v)); }
+      if (!r.targets.has(sid)) {
+        r.targets.add(sid); r.names.push(tnama(v));
+        const ti = tinfo(v);
+        if (ti && (ti.desa || ti.dusun)) { const d = String(ti.desa || '').trim(), du = String(ti.dusun || '').trim(); if (!r.lok.has(d)) r.lok.set(d, new Set()); if (du) r.lok.get(d).add(du); }
+      }
     });
-    return [...m.values()].map(r => Object.assign(r, { bayar: paid.get(r.id) || null, nominal: nom.has(r.id) ? nom.get(r.id) : null }))
+    return [...m.values()].map(r => Object.assign(r, { bayar: paid.get(r.id) || null, tanpa: tanpa.get(r.id) || null, nominal: nom.has(r.id) ? nom.get(r.id) : null }))
       .sort((a, b) => String(a.nama).localeCompare(String(b.nama)) || a.tgl.localeCompare(b.tgl));
   }
   const fmtBayar = t => `${esc(fmtHariTgl(wibMs(t)))}, ${esc(fmtJam(t))} WIB`;
+  const lolos = r => filterBayar === 'sudah' ? !!r.bayar : filterBayar === 'belum' ? (!r.bayar && !r.tanpa) : filterBayar === 'tanpa' ? !!r.tanpa : true;
+  const lokSort = r => [...r.lok].sort((a, b) => a[0].localeCompare(b[0]));
+  // Desa & dusun yang dikunjungi (per desa: daftar dusun)
+  const lokHtml = r => r.lok.size ? lokSort(r).map(([d, ds]) => `<div class="leading-snug"><b>${d ? 'Desa ' + esc(d) : 'Desa -'}</b>${ds.size ? '<span class="text-slate-600 dark:text-slate-300">: ' + [...ds].sort().map(x => 'Dusun ' + esc(x)).join(', ') + '</span>' : ''}</div>`).join('') : '<span class="text-slate-400">-</span>';
+  const lokDesa = r => lokSort(r).map(x => x[0]).filter(Boolean).join(', ');
+  const lokDusun = r => lokSort(r).map(([d, ds]) => [...ds].sort().map(x => r.lok.size > 1 && d ? `${x} (${d})` : x).join(', ')).filter(Boolean).join('; ');
+  const badgeCls = 'inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ';
+  const stBadge = r => r.bayar
+    ? `<span class="${badgeCls}bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>`
+    : r.tanpa
+      ? `<span class="${badgeCls}bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300">Tanpa Reimburse</span>${r.tanpa.tanpa_alasan ? `<br><span class="text-[10px] text-slate-500">${esc(r.tanpa.tanpa_alasan)}</span>` : ''}`
+      : `<span class="${badgeCls}bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>`;
+  const aksiBtn = (r, i, sz) => (r.bayar || r.tanpa)
+    ? `<button type="button" data-kbayar="${i}" class="${sz} rounded-lg font-bold text-xs whitespace-nowrap bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100">Batalkan</button>`
+    : `<div class="flex flex-col gap-1"><button type="button" data-kbayar="${i}" class="${sz} rounded-lg font-bold text-xs whitespace-nowrap bg-emerald-500 text-white">Tandai Dibayar</button><button type="button" data-ktanpa="${i}" class="${sz} rounded-lg font-bold text-xs whitespace-nowrap bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300">Tanpa Reimburse</button></div>`;
 
   function drawReimburse(list) {
     const all = rekapReimburse(list);
-    rbRows = filterBayar === 'sudah' ? all.filter(r => r.bayar) : filterBayar === 'belum' ? all.filter(r => !r.bayar) : all;
-    const nSudah = all.filter(r => r.bayar).length, nBelum = all.length - nSudah;
+    rbRows = all.filter(lolos);
+    const nSudah = all.filter(r => r.bayar).length, nTanpa = all.filter(r => r.tanpa && !r.bayar).length, nBelum = all.length - nSudah - nTanpa;
     const totNom = all.filter(r => r.bayar).reduce((a, r) => a + (r.nominal || 0), 0);
     const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
-    const inpNom = (i, r) => `<input type="number" min="0" step="500" inputmode="numeric" data-knom="${i}" value="${r.nominal === null ? '' : r.nominal}" placeholder="20000" aria-label="Nominal rupiah" class="w-28 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm text-right">`;
+    const inpNom = (i, r) => r.tanpa ? '<span class="text-xs text-slate-400">-</span>' : `<input type="number" min="0" step="500" inputmode="numeric" data-knom="${i}" value="${r.nominal === null ? '' : r.nominal}" placeholder="20000" aria-label="Nominal rupiah" class="w-28 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm text-right">`;
     const warn = reimbOk ? '' : '<p class="text-sm font-semibold text-rose-600 mb-3">Data reimburse belum bisa dimuat/disimpan. Jalankan setup_reimburse_kunjungan.sql di Supabase SQL Editor, lalu klik Muat Ulang.</p>';
-    const cards = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+    const cards = `<div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3">
       <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-center"><p class="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Total Reimburse</p><p class="text-2xl font-extrabold text-slate-900 dark:text-white">${all.length}</p></div>
       <div class="rounded-xl border border-amber-300 dark:border-amber-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-amber-700 dark:text-amber-300">Belum Dibayar</p><p class="text-2xl font-extrabold text-amber-700 dark:text-amber-300">${nBelum}</p></div>
       <div class="rounded-xl border border-emerald-300 dark:border-emerald-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Sudah Dibayar</p><p class="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300">${nSudah}</p></div>
+      <div class="rounded-xl border border-sky-300 dark:border-sky-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-sky-700 dark:text-sky-300">Tanpa Reimburse</p><p class="text-2xl font-extrabold text-sky-700 dark:text-sky-300">${nTanpa}</p></div>
       <div class="rounded-xl border border-indigo-300 dark:border-indigo-500/40 p-3 text-center"><p class="text-[11px] font-bold uppercase text-indigo-700 dark:text-indigo-300">Rupiah Keluar</p><p class="text-xl font-extrabold text-indigo-700 dark:text-indigo-300">${rp(totNom)}</p></div>
     </div>`;
     const filt = `<div class="flex flex-wrap items-center gap-2 mb-3 text-xs font-bold">
-      ${[['semua', 'Semua'], ['belum', 'Belum Dibayar'], ['sudah', 'Sudah Dibayar']].map(([k, l]) => `<button type="button" data-kfilt="${k}" class="px-3 py-2 rounded-xl ${filterBayar === k ? 'bg-indigo-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'}">${l}</button>`).join('')}
+      ${[['semua', 'Semua'], ['belum', 'Belum Dibayar'], ['sudah', 'Sudah Dibayar'], ['tanpa', 'Tanpa Reimburse']].map(([k, l]) => `<button type="button" data-kfilt="${k}" class="px-3 py-2 rounded-xl ${filterBayar === k ? 'bg-indigo-500 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100'}">${l}</button>`).join('')}
       <span class="hidden sm:block flex-1"></span>
        <button type="button" id="kjNomPilih" class="px-3 py-2 rounded-xl bg-indigo-500 text-white disabled:opacity-40">Isi Nominal (terpilih)</button>
       <button type="button" id="kjBayarPilih" class="px-3 py-2 rounded-xl bg-emerald-500 text-white disabled:opacity-40">Tandai Dibayar (terpilih)</button>
+      <button type="button" id="kjTanpaPilih" class="px-3 py-2 rounded-xl bg-sky-500 text-white disabled:opacity-40">Tanpa Reimburse (terpilih)</button>
       <button type="button" id="kjBatalPilih" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 disabled:opacity-40">Batalkan (terpilih)</button>
     </div>`;
     // rekap per petugas
     const per = new Map();
-    all.forEach(r => { if (!per.has(r.key)) per.set(r.key, { nama: r.nama, peran: r.peran, hari: 0, sudah: 0 }); const p = per.get(r.key); p.hari++; if (r.bayar) p.sudah++; });
+    all.forEach(r => { if (!per.has(r.key)) per.set(r.key, { nama: r.nama, peran: r.peran, hari: 0, sudah: 0, tanpa: 0 }); const p = per.get(r.key); p.hari++; if (r.bayar) p.sudah++; else if (r.tanpa) p.tanpa++; });
     const c = 'text-center';
     const rekap = per.size ? `<table class="grid-table text-sm min-w-full mb-4">
-      ${headRow(th('Petugas') + th('Peran') + th('Hari Kunjungan', c) + th('Sudah Dibayar', c) + th('Belum Dibayar', c))}
-      <tbody class="text-slate-800 dark:text-slate-100">${[...per.values()].sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(p => `<tr><td class="px-3 py-2 font-semibold">${esc(p.nama)}</td><td class="px-3 py-2">${esc(PERAN[p.peran] || p.peran)}</td><td class="px-3 py-2 ${c}">${p.hari}</td><td class="px-3 py-2 ${c}">${p.sudah}</td><td class="px-3 py-2 ${c} font-bold">${p.hari - p.sudah}</td></tr>`).join('')}</tbody></table>` : '';
+      ${headRow(th('Petugas') + th('Peran') + th('Hari Kunjungan', c) + th('Sudah Dibayar', c) + th('Tanpa Reimburse', c) + th('Belum Dibayar', c))}
+      <tbody class="text-slate-800 dark:text-slate-100">${[...per.values()].sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(p => `<tr><td class="px-3 py-2 font-semibold">${esc(p.nama)}</td><td class="px-3 py-2">${esc(PERAN[p.peran] || p.peran)}</td><td class="px-3 py-2 ${c}">${p.hari}</td><td class="px-3 py-2 ${c}">${p.sudah}</td><td class="px-3 py-2 ${c}">${p.tanpa}</td><td class="px-3 py-2 ${c} font-bold">${p.hari - p.sudah - p.tanpa}</td></tr>`).join('')}</tbody></table>` : '';
     if (!all.length) return warn + cards + '<p class="text-sm text-slate-500">Belum ada kunjungan pada periode ini.</p>';
     const semuaDipilih = rbRows.length && rbRows.every(r => pilih.has(r.id));
     const kartu = rbRows.map((r, i) => `<div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 text-sm text-slate-800 dark:text-slate-100">
@@ -4523,31 +4545,32 @@ function renderKunjunganAdmin(container) {
           <div class="flex-1 min-w-0"><p class="font-bold">${esc(r.nama)} <span class="text-xs font-normal text-slate-500">(${esc(PERAN[r.peran] || r.peran)})</span></p>
             <p class="text-xs text-slate-500">${esc(fmtHariTgl(isoMs(r.tgl)))} • ${r.jumlah} kunjungan</p></div>
         </div>
-        <p class="text-xs">${r.names.map(esc).join(', ')}</p>
+        <div class="text-xs space-y-0.5">${lokHtml(r)}</div>
+        <p class="text-xs text-slate-500">${r.names.map(esc).join(', ')}</p>
         <div class="flex items-center gap-2 text-xs font-bold">Nominal (Rp) ${inpNom(i, r)}</div>
         <div class="flex items-center justify-between gap-2">
-          <div>${r.bayar ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>` : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</div>
-          <button type="button" data-kbayar="${i}" class="px-3 py-2 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button>
+          <div>${stBadge(r)}</div>
+          ${aksiBtn(r, i, 'px-3 py-2')}
         </div></div>`).join('');
     const detail = rbRows.length ? `<label class="md:hidden flex items-center gap-2 text-xs font-bold mb-2"><input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} class="w-5 h-5"> Pilih semua</label><div class="md:hidden space-y-3">${kartu}</div><div class="hidden md:block overflow-x-auto"><table class="grid-table text-sm min-w-full">
-      ${headRow(th(`<input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Target Dikunjungi') + th('Nominal (Rp)', c) + th('Status', c) + th('', c))}
+      ${headRow(th(`<input type="checkbox" data-kpilihsemua ${semuaDipilih ? 'checked' : ''} aria-label="Pilih semua">`, c) + th('No', c) + th('Hari, Tanggal') + th('Petugas') + th('Peran') + th('Kunjungan', c) + th('Desa / Dusun Dikunjungi') + th('Target Dikunjungi') + th('Nominal (Rp)', c) + th('Status', c) + th('', c))}
       <tbody class="text-slate-800 dark:text-slate-100">${rbRows.map((r, i) => `<tr>
         <td class="px-3 py-2 ${c}"><input type="checkbox" data-kpilih="${i}" ${pilih.has(r.id) ? 'checked' : ''}></td>
         <td class="px-3 py-2 ${c}">${i + 1}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtHariTgl(isoMs(r.tgl)))}</td>
         <td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran)}</td>
         <td class="px-3 py-2 ${c}">${r.jumlah}</td>
-        <td class="px-3 py-2 text-xs">${r.names.map(esc).join(', ')}</td>
+        <td class="px-3 py-2 text-xs min-w-[12rem]">${lokHtml(r)}</td>
+        <td class="px-3 py-2 text-xs text-slate-600 dark:text-slate-300">${r.names.map(esc).join(', ')}</td>
         <td class="px-3 py-2 ${c}">${inpNom(i, r)}</td>
-        <td class="px-3 py-2 ${c}">${r.bayar
-          ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">Sudah Dibayar</span><br><span class="text-[10px] text-slate-500">${fmtBayar(r.bayar.dibayar_at)}</span>`
-          : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>'}</td>
-        <td class="px-3 py-2 ${c}"><button type="button" data-kbayar="${i}" class="px-2 py-1 rounded-lg font-bold text-xs whitespace-nowrap ${r.bayar ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-emerald-500 text-white'}">${r.bayar ? 'Batalkan' : 'Tandai Dibayar'}</button></td>
+        <td class="px-3 py-2 ${c}">${stBadge(r)}</td>
+        <td class="px-3 py-2 ${c}">${aksiBtn(r, i, 'px-2 py-1')}</td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="text-sm text-slate-500">Tidak ada data untuk filter ini.</p>';
     return warn + cards + rekap + filt + detail;
   }
 
   async function setNominal(rows, val) {
+    rows = rows.filter(r => !r.tanpa);
     if (!rows.length) return;
     const n = (val === '' || val === null) ? null : Math.max(0, Math.round(Number(val)));
     if (n !== null && !isFinite(n)) { toast('Nominal tidak valid', 'error'); return; }
@@ -4566,10 +4589,28 @@ function renderKunjunganAdmin(container) {
     try {
       await callRpc('spmb_reimburse_set', { p_pass: authPass('admin'), p_items: rows.map(r => ({ key: r.key, tanggal: r.tgl, nama: r.nama })), p_dibayar: dibayar, p_catatan: null });
       const now = new Date().toISOString();
-      rows.forEach(r => { if (dibayar) paid.set(r.id, { dibayar_at: now }); else paid.delete(r.id); pilih.delete(r.id); });
+      rows.forEach(r => { if (dibayar) { paid.set(r.id, { dibayar_at: now }); tanpa.delete(r.id); } else paid.delete(r.id); pilih.delete(r.id); });
       toast(dibayar ? 'Reimburse ditandai sudah dibayar' : 'Status dibayar dibatalkan', 'success');
       draw();
     } catch (err) { rpcFail('Gagal menyimpan status reimburse. Pastikan setup_reimburse_kunjungan.sql sudah dijalankan dan Anda masuk sebagai Admin.', err); }
+  }
+
+  async function setTanpa(rows, flag) {
+    if (!rows.length) return;
+    const ket = rows.length === 1 ? `${rows[0].nama} (${rows[0].tgl})` : `${rows.length} reimburse terpilih`;
+    let alasan = null;
+    if (flag) {
+      const v = prompt(`Tanpa reimburse: ${ket}\n\nAlasan:\n1 = Datang sendiri\n2 = Daftar lewat murid\n(ketik 1 atau 2, atau tulis alasan lain)`, '1');
+      if (v === null) return;
+      const t = v.trim();
+      alasan = t === '2' ? 'Daftar lewat murid' : (t === '' || t === '1') ? 'Datang sendiri' : t.slice(0, 100);
+    } else if (!confirm(`Batalkan status tanpa reimburse: ${ket}?`)) return;
+    try {
+      await callRpc('spmb_reimburse_tanpa_set', { p_pass: authPass('admin'), p_items: rows.map(r => ({ key: r.key, tanggal: r.tgl, nama: r.nama })), p_tanpa: flag, p_alasan: alasan });
+      rows.forEach(r => { if (flag) { tanpa.set(r.id, { tanpa_alasan: alasan }); paid.delete(r.id); nom.delete(r.id); } else tanpa.delete(r.id); pilih.delete(r.id); });
+      toast(flag ? 'Ditandai tanpa reimburse' : 'Status tanpa reimburse dibatalkan', 'success');
+      draw();
+    } catch (err) { rpcFail('Gagal menyimpan status tanpa reimburse. Pastikan setup_reimburse_tanpa.sql sudah dijalankan dan Anda masuk sebagai Admin.', err); }
   }
 
   function draw() {
@@ -4585,16 +4626,18 @@ function renderKunjunganAdmin(container) {
     body.innerHTML = drawReimburse(list);
     {
       body.querySelectorAll('[data-kfilt]').forEach(b => b.onclick = () => { filterBayar = b.dataset.kfilt; draw(); });
-      body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; setBayar([r], !r.bayar); });
+      body.querySelectorAll('[data-kbayar]').forEach(b => b.onclick = () => { const r = rbRows[+b.dataset.kbayar]; if (r.tanpa && !r.bayar) setTanpa([r], false); else setBayar([r], !r.bayar); });
+      body.querySelectorAll('[data-ktanpa]').forEach(b => b.onclick = () => setTanpa([rbRows[+b.dataset.ktanpa]], true));
       body.querySelectorAll('[data-kpilih]').forEach(b => b.onchange = () => { const r = rbRows[+b.dataset.kpilih]; if (b.checked) pilih.add(r.id); else pilih.delete(r.id); draw(); });
       body.querySelectorAll('[data-knom]').forEach(b => b.onchange = () => setNominal([rbRows[+b.dataset.knom]], b.value.trim()));
       body.querySelectorAll('[data-kpilihsemua]').forEach(ps => ps.onchange = () => { rbRows.forEach(r => { if (ps.checked) pilih.add(r.id); else pilih.delete(r.id); }); draw(); });
       const dipilih = () => rbRows.filter(r => pilih.has(r.id));
-      const bp = body.querySelector('#kjBayarPilih'), bb = body.querySelector('#kjBatalPilih');
+      const bp = body.querySelector('#kjBayarPilih'), bb = body.querySelector('#kjBatalPilih'), bt = body.querySelector('#kjTanpaPilih');
       const bn = body.querySelector('#kjNomPilih');
-      if (bn) { bn.disabled = !dipilih().length; bn.onclick = () => { const v = prompt(`Nominal rupiah untuk ${dipilih().length} reimburse terpilih (contoh: 20000):`); if (v === null) return; const t = v.replace(/[^0-9]/g, ''); if (t === '') { toast('Nominal tidak valid', 'error'); return; } setNominal(dipilih(), t); }; }
+      if (bn) { bn.disabled = !dipilih().some(r => !r.tanpa); bn.onclick = () => { const v = prompt(`Nominal rupiah untuk ${dipilih().length} reimburse terpilih (contoh: 20000):`); if (v === null) return; const t = v.replace(/[^0-9]/g, ''); if (t === '') { toast('Nominal tidak valid', 'error'); return; } setNominal(dipilih().filter(r => !r.tanpa), t); }; }
       if (bp) { bp.disabled = !dipilih().some(r => !r.bayar); bp.onclick = () => setBayar(dipilih().filter(r => !r.bayar), true); }
-      if (bb) { bb.disabled = !dipilih().some(r => r.bayar); bb.onclick = () => setBayar(dipilih().filter(r => r.bayar), false); }
+      if (bt) { bt.disabled = !dipilih().some(r => !r.bayar && !r.tanpa); bt.onclick = () => setTanpa(dipilih().filter(r => !r.bayar && !r.tanpa), true); }
+      if (bb) { bb.disabled = !dipilih().some(r => r.bayar || r.tanpa); bb.onclick = async () => { const a = dipilih().filter(r => r.bayar), b = dipilih().filter(r => r.tanpa && !r.bayar); if (a.length) await setBayar(a, false); if (b.length) await setTanpa(b, false); }; }
     }
   }
 
@@ -4612,10 +4655,11 @@ function renderKunjunganAdmin(container) {
     try {
       const rb = await callRpc('spmb_reimburse_list', { p_pass: authPass('admin') });
       const lst = Array.isArray(rb) ? rb : [];
+      tanpa = new Map(lst.filter(r => r.tanpa).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), r]));
       paid = new Map(lst.filter(r => r.dibayar_at).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), r]));
-      nom = new Map(lst.filter(r => r.nominal !== null && r.nominal !== undefined).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), Number(r.nominal)]));
+      nom = new Map(lst.filter(r => r.nominal !== null && r.nominal !== undefined && !r.tanpa).map(r => [r.petugas_key + '|' + String(r.tanggal).slice(0, 10), Number(r.nominal)]));
       reimbOk = true;
-    } catch (err) { console.error(err); paid = new Map(); nom = new Map(); reimbOk = false; }
+    } catch (err) { console.error(err); paid = new Map(); nom = new Map(); tanpa = new Map(); reimbOk = false; }
     pilih.clear();
     loaded = true; draw();
   }
@@ -4628,13 +4672,14 @@ function renderKunjunganAdmin(container) {
   wrap.querySelector('#kjXlsx').onclick = () => {
     const list = current();
     const iso = new Date(weekStart).toISOString().slice(0, 10);
-    const rows = rekapReimburse(list).filter(r => filterBayar === 'sudah' ? r.bayar : filterBayar === 'belum' ? !r.bayar : true);
+    const rows = rekapReimburse(list).filter(lolos);
     if (!rows.length) { toast('Tidak ada data reimburse untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Target Dikunjungi', 'Nominal (Rp)', 'Status', 'Dibayar Pada']]
-      .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, r.names.join(', '), r.nominal === null ? '' : r.nominal, r.bayar ? 'Sudah Dibayar' : 'Belum Dibayar',
+    const aoa = [['No', 'Hari', 'Tanggal', 'Petugas', 'Peran', 'Jumlah Kunjungan', 'Desa', 'Dusun/Grumbul', 'Target Dikunjungi', 'Nominal (Rp)', 'Status', 'Keterangan', 'Dibayar Pada']]
+      .concat(rows.map((r, i) => [i + 1, fmtHari(isoMs(r.tgl)), r.tgl, r.nama, PERAN[r.peran] || r.peran, r.jumlah, lokDesa(r), lokDusun(r), r.names.join(', '), r.nominal === null ? '' : r.nominal,
+        r.bayar ? 'Sudah Dibayar' : r.tanpa ? 'Tanpa Reimburse' : 'Belum Dibayar', r.tanpa && !r.bayar ? (r.tanpa.tanpa_alasan || '') : '',
         r.bayar ? new Date(wibMs(r.bayar.dibayar_at)).toISOString().replace('T', ' ').slice(0, 16) + ' WIB' : '']));
-    aoa.push(['', '', '', 'TOTAL', '', rows.reduce((a, r) => a + r.jumlah, 0), '', rows.filter(r => r.bayar).reduce((a, r) => a + (r.nominal || 0), 0), 'nominal sudah dibayar', '']);
-    buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`, { numCols: [7], boldLastRow: true });
+    aoa.push(['', '', '', 'TOTAL', '', rows.reduce((a, r) => a + r.jumlah, 0), '', '', '', rows.filter(r => r.bayar).reduce((a, r) => a + (r.nominal || 0), 0), 'nominal sudah dibayar', '', '']);
+    buildAndDownloadXlsx(aoa, 'Reimburse Transport', `Reimburse_Transport_${semua ? 'Semua_Waktu' : iso}.xlsx`, { numCols: [9], boldLastRow: true });
   };
   container.replaceChildren(wrap);
   load();
@@ -4650,7 +4695,7 @@ function renderKunjunganGuruKS(container, opts) {
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
         <div>
           <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Pengeluaran Kunjungan Guru</h3>
-          <p class="text-xs text-slate-500 max-w-xl">Semua waktu. Reimburse dihitung satu per petugas per tanggal kunjungan; rupiah adalah nominal reimburse yang sudah dibayar. Hanya untuk dilihat.</p>
+          <p class="text-xs text-slate-500 max-w-xl">Semua waktu. Reimburse dihitung satu per petugas per tanggal kunjungan; rupiah adalah nominal reimburse yang sudah dibayar. Hari yang ditandai tanpa reimburse (target datang sendiri / daftar lewat murid) tidak dihitung sebagai reimburse. Hanya untuk dilihat.</p>
         </div>
         <div class="flex gap-2">
           <input id="kgQ" type="search" placeholder="Cari nama..." aria-label="Cari nama" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm w-40 sm:w-52">
@@ -4668,18 +4713,18 @@ function renderKunjunganGuruKS(container, opts) {
     const c = 'text-center', th = (t, k) => `<th class="px-3 py-2 ${k || 'text-left'}">${t}</th>`;
     const tot = list.length;
     body.innerHTML = `<table class="grid-table text-sm min-w-full">
-      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No', c) + th('Nama Guru/Staf') + th('Peran') + th('Total Kunjungan', c) + th('Target Unik', c) + th('Fix', c) + th('Ragu', c) + th('Tidak Berminat', c) + th('Belum Ada Hasil', c) + th('Reimburse (Hari)', c) + th('Sudah Dibayar', c) + th('Rupiah Keluar', 'text-right')}</tr></thead>
+      <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No', c) + th('Nama Guru/Staf') + th('Peran') + th('Total Kunjungan', c) + th('Target Unik', c) + th('Fix', c) + th('Ragu', c) + th('Tidak Berminat', c) + th('Belum Ada Hasil', c) + th('Reimburse (Hari)', c) + th('Sudah Dibayar', c) + th('Tanpa Reimburse (Hari)', c) + th('Rupiah Keluar', 'text-right')}</tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${list.map((r, i) => `<tr>
         <td class="px-3 py-2 ${c}">${i + 1}</td><td class="px-3 py-2 font-semibold">${esc(r.nama)}</td><td class="px-3 py-2">${esc(PERAN[r.peran] || r.peran || '')}</td>
         <td class="px-3 py-2 ${c} font-bold">${r.kunjungan}</td><td class="px-3 py-2 ${c}">${r.target_unik}</td>
         <td class="px-3 py-2 ${c} text-emerald-700 dark:text-emerald-300 font-bold">${r.fix}</td><td class="px-3 py-2 ${c} text-amber-700 dark:text-amber-300 font-bold">${r.ragu}</td>
         <td class="px-3 py-2 ${c} text-rose-700 dark:text-rose-300 font-bold">${r.tidak_berminat}</td><td class="px-3 py-2 ${c}">${r.belum}</td>
-        <td class="px-3 py-2 ${c}">${r.reimburse}</td><td class="px-3 py-2 ${c}">${r.reimburse_dibayar}</td>
+        <td class="px-3 py-2 ${c}">${r.reimburse}</td><td class="px-3 py-2 ${c}">${r.reimburse_dibayar}</td><td class="px-3 py-2 ${c}">${r.reimburse_tanpa || 0}</td>
         <td class="px-3 py-2 text-right whitespace-nowrap">${rp(r.rupiah)}</td></tr>`).join('')}</tbody>
       <tfoot><tr class="bg-slate-100 dark:bg-slate-800 font-extrabold text-slate-900 dark:text-white">
         <td class="px-3 py-2" colspan="3">TOTAL (${tot} orang)</td><td class="px-3 py-2 ${c}">${n(list, 'kunjungan')}</td><td class="px-3 py-2 ${c}">${n(list, 'target_unik')}</td>
         <td class="px-3 py-2 ${c}">${n(list, 'fix')}</td><td class="px-3 py-2 ${c}">${n(list, 'ragu')}</td><td class="px-3 py-2 ${c}">${n(list, 'tidak_berminat')}</td><td class="px-3 py-2 ${c}">${n(list, 'belum')}</td>
-        <td class="px-3 py-2 ${c}">${n(list, 'reimburse')}</td><td class="px-3 py-2 ${c}">${n(list, 'reimburse_dibayar')}</td><td class="px-3 py-2 text-right whitespace-nowrap">${rp(n(list, 'rupiah'))}</td></tr></tfoot></table>`;
+        <td class="px-3 py-2 ${c}">${n(list, 'reimburse')}</td><td class="px-3 py-2 ${c}">${n(list, 'reimburse_dibayar')}</td><td class="px-3 py-2 ${c}">${n(list, 'reimburse_tanpa')}</td><td class="px-3 py-2 text-right whitespace-nowrap">${rp(n(list, 'rupiah'))}</td></tr></tfoot></table>`;
   }
   async function load() {
     loaded = false; draw();
