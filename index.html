@@ -60,6 +60,9 @@
   .grid-table tbody tr.kj-ragu, .kj-ragu { background-color: rgba(245,158,11,.20) !important; }
   .grid-table tbody tr.kj-tidak_berminat, .kj-tidak_berminat { background-color: rgba(244,63,94,.16) !important; }
   .grid-table tbody tr.kj-belum, .kj-belum { background-color: rgba(100,116,139,.22) !important; }
+  /* Sorotan sementara pada target yang dibuka lewat "Lihat di Target" (Tambah Kunjungan) */
+  .tg-sorot, .tg-sorot td { box-shadow: inset 0 0 0 9999px rgba(139,92,246,.28) !important; animation: tgSorot 1.1s ease-in-out 3; }
+  @keyframes tgSorot { 50% { box-shadow: inset 0 0 0 9999px rgba(139,92,246,.5); } }
   
   /* Adaptive Glassmorphism Panels */
   .glass-panel {
@@ -1652,7 +1655,7 @@ function viewPanitia() {
     wrap.querySelector('#tabTarget').classList.toggle('hidden', t !== 'target');
     if (t === 'target') renderTargetAdmin(wrap.querySelector('#tabTarget'));
     wrap.querySelector('#tabRiwayat').classList.toggle('hidden', t !== 'riwayat');
-    if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayat'), { pass: () => authPass('panitia'), semua: true });
+    if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayat'), { pass: () => authPass('panitia'), semua: true, tambah: true, guru: false, keTarget: m => { fokusTargetPending = { id: m.id, nama: m.nama }; setPtab('target'); } });
     wrap.querySelectorAll('.ptab-btn').forEach(b => {
       const a = b.dataset.ptab === t;
       b.className = `ptab-btn px-4 py-2 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${a ? 'bg-amber-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`;
@@ -3925,6 +3928,11 @@ function viewMurid() {
   muat();
 }
 
+// ===== Lompat ke Target dari Tambah Kunjungan (lihat setup_kunjungan_mandiri.sql) =====
+// fokusTargetPending = { id, nama }: dibaca renderTargetAdmin setelah datanya termuat -> filter dibersihkan, pencarian diisi nama, baris disorot.
+let fokusTargetPending = null;
+const sumberBadge = r => r && r.sumber === 'kunjungan' ? '<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300 whitespace-nowrap">Kunjungan Mandiri</span>' : '';
+
 // ===== Panitia / Admin: daftar Target Siswa =====
 // opts (opsional): { pass: () => sandi/tiket, listFn: 'nama_rpc', tanpaHapus: true, kunciHasil: true }
 // kunciHasil = guru/staf: setelah status Fix/Ragu/Tidak Berminat ditetapkan tidak bisa diubah (hubungi panitia); dijaga juga di database.
@@ -4129,7 +4137,7 @@ function renderTargetAdmin(container, opts = {}) {
           <div class="min-w-0 break-words">
             <p class="font-bold text-slate-900 dark:text-white">${esc(r.nama)}<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] ${i === 0 ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}">Input ke-${i + 1}${i === 0 ? ' (paling dulu)' : ''}</span></p>
             <p class="text-xs text-slate-600 dark:text-slate-300">${esc(r.sekolah)} • Desa ${esc(r.desa || '-')} • Dusun ${esc(r.dusun || '-')} • RT ${esc(r.rt || '-')}/RW ${esc(r.rw || '-')} • Kec. ${esc(r.kecamatan || '-')}</p>
-            <p class="text-xs text-slate-500">Diinput <b>${esc(r.siswa_nama)}</b>${r.siswa_kelas ? ' (' + esc(r.siswa_kelas) + ')' : ''} • ${esc(waktuInput(r.created_at))}</p>
+            <p class="text-xs text-slate-500">Diinput <b>${esc(r.siswa_nama)}</b>${r.siswa_kelas ? ' (' + esc(r.siswa_kelas) + ')' : ''} • ${esc(waktuInput(r.created_at))}${sumberBadge(r)}</p>
             ${kjAktif ? `<div class="mt-2">${kjHtml(r)}</div>` : ''}
           </div>${tombolHapus(r)}
         </div>`).join('')}
@@ -4144,6 +4152,23 @@ function renderTargetAdmin(container, opts = {}) {
       try { await callRpc('spmb_target_delete_any', { p_pass: authPass('panitia'), p_id: String(row.id) }); rows = rows.filter(x => x !== row); draw(); toast('Target dihapus', 'success'); load(true); }
       catch (err) { rpcFail('Gagal menghapus target', err); }
     });
+  }
+  // Dari "Lihat di Target": bersihkan filter, cari nama target yang sama, gulir ke barisnya dan sorot sebentar
+  function terapkanFokus() {
+    const f = fokusTargetPending; if (!f) return;
+    fokusTargetPending = null;
+    const r = rows.find(x => String(x.id) === String(f.id));
+    FILTER.forEach(x => delete pilih[x.id]);
+    miripSaja = false; daftarSaja = false; kjFilter = ''; kelompok = false;
+    query = (r && r.nama) || f.nama || '';
+    wrap.querySelector('#tgQ').value = query;
+    wrap.querySelector('#tgKj').value = '';
+    wrap.querySelector('#tgMirip').checked = false; wrap.querySelector('#tgDaftar').checked = false;
+    draw();
+    const baris = [...wrap.querySelectorAll('[data-tid]')].find(e => e.dataset.tid === String(f.id));
+    if (!r || !baris) { toast('Target tidak ditemukan di daftar. Coba Muat Ulang.', 'error'); return; }
+    baris.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    baris.classList.add('tg-sorot'); setTimeout(() => baris.classList.remove('tg-sorot'), 4000);
   }
   function draw() {
     wrap.querySelectorAll('[data-mode]').forEach(b => {
@@ -4179,7 +4204,7 @@ function renderTargetAdmin(container, opts = {}) {
       </tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${v.map((r, i) => `<tr data-tid="${esc(r.id)}" class="${kjKelas(r)}">
         <td class="px-3 py-2 text-center">${i + 1}</td><td class="px-3 py-2 font-semibold tg-nama">${esc(r.nama)}${miripHtml(r, false)}</td><td class="px-3 py-2">${esc(r.sekolah)}</td><td class="px-3 py-2">${esc(r.desa)}</td><td class="px-3 py-2">${esc(r.dusun || '-')}</td><td class="px-3 py-2 text-center">${esc(r.rt)}</td><td class="px-3 py-2 text-center">${esc(r.rw)}</td><td class="px-3 py-2">${esc(r.kecamatan)}</td>
-        <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}</td>
+        <td class="px-3 py-2">${esc(r.siswa_nama)}${r.siswa_kelas ? ` <span class="text-xs text-slate-400">(${esc(r.siswa_kelas)})</span>` : ''}${sumberBadge(r) ? '<br>' + sumberBadge(r) : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">${esc(fmtD(r.created_at))}</td>
         ${kjAktif ? `<td class="px-3 py-2 min-w-[11rem]">${kjHtml(r)}</td>` : ''}
         ${bolehHapus ? `<td class="px-3 py-2"><button type="button" data-del="${esc(r.id)}" class="px-2 py-1 bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg font-bold text-xs">Hapus</button></td>` : ''}
@@ -4199,12 +4224,14 @@ function renderTargetAdmin(container, opts = {}) {
       kjAktif = true;
     } catch (err) { console.error(err); kj = new Map(); riw = new Map(); kjAktif = false; toast('Tombol Kunjungi belum aktif. Jalankan setup_target_kunjungan.sql di Supabase.', 'error'); }
     loaded = true;
+    if (fokusTargetPending) { terapkanFokus(); return; }
     if (senyap) tetapDiLayar(null, draw); else draw();
   }
   wrap.querySelector('#tgQ').oninput = e => { query = e.target.value; draw(); };
   wrap.querySelector('#tgRefresh').onclick = () => load();
   const tgAdd = wrap.querySelector('#tgAdd');
   if (tgAdd) tgAdd.onclick = () => bukaTambah();
+  if (opts.api) opts.api.fokus = f => { fokusTargetPending = f; load(true); };   // tab Target yang sudah terbangun (Portal Guru)
   // Guru/staf menambah target baru (dialog form sama dengan Portal Siswa)
   function bukaTambah() {
     const fields = [
@@ -4328,6 +4355,11 @@ function renderRiwayatKunjungan(container, opts) {
     : x.reimburse_tanpa ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300">Tanpa Reimburse</span>${x.reimburse_tanpa_alasan ? `<br><span class="text-[10px] text-slate-500">${esc(x.reimburse_tanpa_alasan)}</span>` : ''}`
     : '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Belum Dibayar</span>';
 
+  // Kunjungan dari "+ Tambah Kunjungan" (siswa bukan target) diberi tanda; waktu manual diberi label "input manual"
+  const lencana = x => (x.mandiri ? '<span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300 whitespace-nowrap">Kunjungan Mandiri</span>' : '');
+  const manualHtml = x => (x.waktu_manual ? `<br><span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 whitespace-nowrap" title="Diinput ${esc(waktuInput(x.dibuat_at))}">Input manual • diinput ${esc(waktuInput(x.dibuat_at))}</span>` : '');
+  const catatanHtml = x => (x.catatan ? `<p class="text-[11px] italic text-slate-500 dark:text-slate-400 break-words">Catatan: ${esc(x.catatan)}</p>` : '');
+
   const wrap = el(`
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
@@ -4336,6 +4368,7 @@ function renderRiwayatKunjungan(container, opts) {
           <p class="text-xs text-slate-500">${semua ? 'Semua kunjungan target siswa, terbaru di atas.' : 'Kunjungan target siswa yang Anda lakukan, terbaru di atas.'} Status reimburse transport diisi Admin Keuangan; satu tanggal kunjungan dihitung satu reimburse.</p>
         </div>
         <div class="flex gap-2">
+          ${opts.tambah ? '<button data-r="tambah" type="button" class="px-3 py-2 bg-indigo-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">+ Tambah Kunjungan</button>' : ''}
           <button data-r="muat" type="button" class="px-3 py-2 bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs whitespace-nowrap">Muat Ulang</button>
           <button data-r="xls" type="button" class="px-3 py-2 bg-emerald-500 text-white rounded-xl font-bold text-xs whitespace-nowrap">Download Excel</button>
         </div>
@@ -4364,11 +4397,11 @@ function renderRiwayatKunjungan(container, opts) {
     const hr = new Map(); v.forEach(x => hr.set(hariKey(x), rbKey(x)));
     info.textContent = `${v.length} kunjungan • ${new Set(v.map(x => String(x.target_id))).size} target • ` + Object.entries(ST).map(([k, o]) => `${o[0]} ${n[k]}`).join(' • ')
       + (v.some(adaRb) ? ` • Reimburse ${hr.size} tanggal (${[...hr.values()].filter(z => z === 'sudah').length} sudah dibayar, ${[...hr.values()].filter(z => z === 'belum').length} belum, ${[...hr.values()].filter(z => z === 'tanpa').length} tanpa reimburse)` : '');
-    if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada kunjungan yang cocok dengan pencarian.' : 'Belum ada kunjungan. Kunjungan tercatat setelah tombol Kunjungi di daftar Target ditekan.'}</p>`; return; }
+    if (!v.length) { body.innerHTML = `<p class="text-sm text-slate-500">${rows.length ? 'Tidak ada kunjungan yang cocok dengan pencarian.' : 'Belum ada kunjungan. Kunjungan tercatat setelah tombol Kunjungi di daftar Target ditekan' + (opts.tambah ? ', atau lewat tombol + Tambah Kunjungan untuk siswa yang bukan target.' : '.')}</p>`; return; }
     const th = t => `<th class="px-3 py-2 text-left">${t}</th>`;
     const kartu = v.map((x, i) => `<div class="rounded-2xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 text-sm text-slate-800 dark:text-slate-100">
-        <p class="text-xs text-slate-500">#${i + 1} • ${esc(tgl(x.visited_at))}, ${esc(jam(x.visited_at))} WIB</p>
-        <div><p class="font-bold">${esc(x.nama || '-')}</p><p class="text-xs text-slate-500">${esc(x.sekolah || '-')}</p></div>
+        <p class="text-xs text-slate-500">#${i + 1} • ${esc(tgl(x.visited_at))}, ${esc(jam(x.visited_at))} WIB${manualHtml(x)}</p>
+        <div><p class="font-bold">${esc(x.nama || '-')}${lencana(x)}</p><p class="text-xs text-slate-500">${esc(x.sekolah || '-')}</p>${catatanHtml(x)}</div>
         <p class="text-xs">${esc(alamat(x) || '-')}</p>
         ${semua ? `<p class="text-xs"><span class="text-slate-500">Petugas:</span> <b>${esc(x.akun_nama)}</b> (${esc(PERAN[x.akun_peran] || x.akun_peran)})</p>` : ''}
         <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -4379,9 +4412,9 @@ function renderRiwayatKunjungan(container, opts) {
       <thead><tr class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs uppercase">${th('No') + th('Waktu (WIB)') + (semua ? th('Petugas') : '') + th('Target') + th('Alamat') + th('Hasil') + th('Reimburse')}</tr></thead>
       <tbody class="text-slate-800 dark:text-slate-100">${v.map((x, i) => `<tr>
         <td class="px-3 py-2">${i + 1}</td>
-        <td class="px-3 py-2 whitespace-nowrap">${esc(tgl(x.visited_at))}<br><span class="text-xs text-slate-500">${esc(jam(x.visited_at))}</span></td>
+        <td class="px-3 py-2 whitespace-nowrap">${esc(tgl(x.visited_at))}<br><span class="text-xs text-slate-500">${esc(jam(x.visited_at))}</span>${manualHtml(x)}</td>
         ${semua ? `<td class="px-3 py-2"><b>${esc(x.akun_nama)}</b><br><span class="text-xs text-slate-500">${esc(PERAN[x.akun_peran] || x.akun_peran)}</span></td>` : ''}
-        <td class="px-3 py-2"><b>${esc(x.nama || '-')}</b><br><span class="text-xs text-slate-500">${esc(x.sekolah || '-')}</span></td>
+        <td class="px-3 py-2"><b>${esc(x.nama || '-')}</b>${lencana(x)}<br><span class="text-xs text-slate-500">${esc(x.sekolah || '-')}</span>${catatanHtml(x)}</td>
         <td class="px-3 py-2 min-w-[12rem]">${esc(alamat(x) || '-')}</td>
         <td class="px-3 py-2"><span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${ST[stKey(x)][1]}">${ST[stKey(x)][0]}</span></td>
         <td class="px-3 py-2">${rbBadge(x)}</td>
@@ -4408,15 +4441,202 @@ function renderRiwayatKunjungan(container, opts) {
   $('rb').onchange = e => { rbf = e.target.value; draw(); };
   if (semua) $('petugas').onchange = e => { petugas = e.target.value; draw(); };
   $('muat').onclick = load;
+  if (opts.tambah) $('tambah').onclick = () => dialogTambahKunjungan({ pass: opts.pass, guru: !!opts.guru, keTarget: opts.keTarget, onSaved: load });
   $('xls').onclick = () => {
     const v = tampil();
     if (!v.length) { toast('Belum ada data kunjungan untuk diunduh', 'error'); return; }
-    const aoa = [['No', 'Hari, Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Hasil', 'Reimburse']];
-    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0], !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'Sudah Dibayar' : x.reimburse_tanpa ? 'Tanpa Reimburse' : 'Belum Dibayar']));
+    const aoa = [['No', 'Hari, Tanggal', 'Jam (WIB)', 'Petugas', 'Peran', 'Nama Target', 'Sekolah', 'Desa', 'Dusun/Grumbul', 'RT', 'RW', 'Kecamatan', 'Hasil', 'Reimburse', 'Jenis', 'Waktu Input', 'Catatan']];
+    v.forEach((x, i) => aoa.push([i + 1, tgl(x.visited_at), jam(x.visited_at), x.akun_nama, PERAN[x.akun_peran] || x.akun_peran, x.nama || '', x.sekolah || '', x.desa || '', x.dusun || '', x.rt || '', x.rw || '', x.kecamatan || '', ST[stKey(x)][0], !adaRb(x) ? '' : x.reimburse_dibayar_at ? 'Sudah Dibayar' : x.reimburse_tanpa ? 'Tanpa Reimburse' : 'Belum Dibayar', x.mandiri ? 'Kunjungan Mandiri' : 'Target', x.waktu_manual ? waktuInput(x.dibuat_at) + ' (input manual)' : '', x.catatan || '']));
     buildAndDownloadXlsx(aoa, 'Riwayat Kunjungan', 'Riwayat_Kunjungan.xlsx');
   };
   container.replaceChildren(wrap);
   load();
+}
+
+// ===== Tambah Kunjungan: siswa yang dikunjungi BUKAN target (lihat setup_kunjungan_mandiri.sql) =====
+// Petugas mencatat kunjungan + hasilnya; target dibuat otomatis dengan status yang sesuai.
+// Sebelum disimpan, data dicek ke database. Bila terdeteksi sama dengan target yang sudah ada, muncul konfirmasi:
+// Lihat di Target / Catat ke Target Ini / Tetap Simpan sebagai Baru. Waktu: otomatis (jam server) atau manual (kunjungan sudah lewat).
+let draftKunjungan = null;   // isian yang dipertahankan saat petugas pindah ke tab Target lewat "Lihat di Target"
+const KJ_HASIL = {
+  fix: ['Fix', 'text-emerald-700 dark:text-emerald-300', 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'],
+  ragu: ['Ragu', 'text-amber-700 dark:text-amber-300', 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'],
+  tidak_berminat: ['Tidak Berminat', 'text-rose-700 dark:text-rose-300', 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300'],
+  belum: ['Belum Ada Hasil', 'text-slate-700 dark:text-slate-200', 'bg-slate-200 dark:bg-slate-600/40 text-slate-700 dark:text-slate-200']
+};
+
+// Pesan dari aturan database (waktu, status terkunci, dll.) ditampilkan apa adanya; kegagalan teknis memakai pesan umum
+function kjTambahGagal(msg, err) {
+  const m = (err && err.message) || '';
+  if (m && !isDenied(err) && !/function|schema cache|does not exist|fetch|network/i.test(m)) { console.error(err); toast(esc(m), 'error'); }
+  else rpcFail(msg, err);
+}
+
+// Konfirmasi data sama. Hasil: { aksi: 'baru' } | { aksi: 'catat', m } | { aksi: 'lihat', m } | { aksi: 'batal' }
+function dialogSamaKunjungan(cek, guru) {
+  return new Promise(resolve => {
+    const ms = cek.mirip || [], sd = cek.sudah_daftar || [];
+    const kartu = ms.map((m, i) => {
+      const k = m.kunjungan;
+      const terkunci = guru && k && k.status && k.status !== 'belum';
+      const lencanaSt = k ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${(KJ_HASIL[k.status] || KJ_HASIL.belum)[2]}">${(KJ_HASIL[k.status] || ['Dikunjungi, belum ada hasil'])[0]}</span>` : '';
+      return `<div class="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-3 space-y-1.5 text-slate-800 dark:text-slate-100">
+        <p class="font-bold text-sm break-words">${esc(m.nama)}${sumberBadge(m)}</p>
+        <p class="text-xs">${esc(m.sekolah)} • Desa ${esc(m.desa || '-')}${m.dusun ? ' • Dusun ' + esc(m.dusun) : ''} • RT ${esc(m.rt || '-')}/RW ${esc(m.rw || '-')}</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Diinput <b>${esc(m.siswa_nama)}</b>${m.siswa_kelas ? ' (' + esc(m.siswa_kelas) + ')' : ''} • ${esc(waktuInput(m.created_at))}</p>
+        <p class="text-xs">${k ? `Kunjungan terakhir: ${lencanaSt} oleh <b>${esc(k.akun_nama)}</b> • ${esc(waktuInput(k.visited_at))}${m.jumlah_kunjungan > 1 ? ` (${m.jumlah_kunjungan} kunjungan)` : ''}` : 'Belum pernah dikunjungi.'}</p>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" data-aksi="lihat" data-i="${i}" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs">Lihat di Target</button>
+          ${terkunci ? '<span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">🔒 Status sudah ditetapkan. Hubungi panitia untuk mengubahnya.</span>'
+            : `<button type="button" data-aksi="catat" data-i="${i}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">Catat ke Target Ini</button>`}
+        </div></div>`;
+    }).join('');
+    const daftar = sd.length ? `<div class="p-2.5 rounded-xl bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-200 text-xs break-words space-y-1">${sd.map(x => `<p>✓ ${daftarKalimat(x)}</p>`).join('')}<p class="font-semibold">Admin Keuangan dapat menandai kunjungan ini "Tanpa Reimburse" bila siswa datang sendiri.</p></div>` : '';
+    const ov = el(`
+      <div class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/70">
+        <div role="dialog" aria-modal="true" class="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-6 space-y-4">
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">${ms.length ? 'Data terdeteksi sama' : 'Kemungkinan sudah mendaftar'}</h3>
+          <p class="text-sm text-slate-700 dark:text-slate-200">${ms.length ? `Data yang Anda isi terdeteksi sama dengan ${ms.length === 1 ? 'target berikut' : ms.length + ' target berikut'}. Pastikan bukan siswa yang sama sebelum menyimpan.` : 'Siswa ini kemungkinan sudah tercatat sebagai pendaftar.'}</p>
+          ${kartu}${daftar}
+          <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <button type="button" data-aksi="batal" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Batal</button>
+            <button type="button" data-aksi="baru" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">${ms.length ? 'Tetap Simpan sebagai Baru' : 'Tetap Simpan'}</button>
+          </div>
+        </div>
+      </div>`);
+    const onKey = e => { if (e.key === 'Escape') selesai({ aksi: 'batal' }); };
+    const selesai = v => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+    document.addEventListener('keydown', onKey);
+    ov.onclick = e => {
+      if (e.target === ov) return selesai({ aksi: 'batal' });
+      const b = e.target.closest('button[data-aksi]'); if (!b) return;
+      selesai({ aksi: b.dataset.aksi, m: b.dataset.i !== undefined ? ms[Number(b.dataset.i)] : undefined });
+    };
+    document.body.appendChild(ov);
+  });
+}
+
+function dialogTambahKunjungan({ pass, guru, keTarget, onSaved }) {
+  const fields = [
+    { id: 'nama', label: 'Nama Siswa', type: 'text', required: true },
+    { id: 'sekolah', label: 'Asal Sekolah', type: 'cari', source: 'smp', multi: false, required: true },
+    { id: 'desa', label: 'Desa', type: 'text', required: true },
+    { id: 'dusun', label: 'Dusun / Grumbul', type: 'text', required: true },
+    { id: 'rt', label: 'RT', type: 'angka', required: true },
+    { id: 'rw', label: 'RW', type: 'angka', required: true },
+    { id: 'kecamatan', label: 'Kecamatan', type: 'text', required: true }
+  ];
+  const d = draftKunjungan || {}, pulih = !!draftKunjungan;
+  const WIB = { timeZone: 'Asia/Jakarta' };
+  const hariIni = new Date().toLocaleDateString('en-CA', WIB);
+  const minTgl = guru ? new Date(Date.now() - 7 * 86400000).toLocaleDateString('en-CA', WIB) : '';
+  const lewat0 = d.waktu === 'lewat';
+  const inp = 'w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50';
+  const lbl = 'block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider';
+  const pilihan = Object.entries(KJ_HASIL).map(([v, o]) => `<label class="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/90 cursor-pointer text-sm font-bold ${o[1]}"><input type="radio" name="hasil" value="${v}" ${d.hasil === v ? 'checked' : ''} class="w-4 h-4 flex-shrink-0"> ${o[0]}</label>`).join('');
+  const ov = el(`
+    <div class="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/70 p-4">
+      <div role="dialog" aria-modal="true" class="w-full max-w-2xl mx-auto my-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-6 sm:p-8 space-y-6">
+        <div>
+          <h3 class="font-display text-lg font-bold text-slate-900 dark:text-white">Tambah Kunjungan</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Untuk siswa yang Anda kunjungi tetapi belum ada di daftar Target. Setelah disimpan, siswa otomatis masuk ke Target dengan hasil yang Anda pilih.</p>
+          ${pulih ? '<p class="mt-2 text-xs px-3 py-2 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200">Isian sebelumnya dipulihkan. <button type="button" data-kosong class="underline font-bold">Kosongkan</button></p>' : ''}
+        </div>
+        <form id="kF" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">${fields.map(f => renderFieldInput(f, d[f.id] || '')).join('')}</div>
+          <div class="space-y-2">
+            <p class="${lbl}">Hasil kunjungan <span class="text-rose-500 font-bold">*</span></p>
+            <div class="grid grid-cols-2 gap-2">${pilihan}</div>
+          </div>
+          <div class="space-y-2">
+            <p class="${lbl}">Waktu kunjungan</p>
+            <label class="flex items-start gap-2 text-sm text-slate-800 dark:text-slate-100 cursor-pointer"><input type="radio" name="waktu" value="otomatis" ${lewat0 ? '' : 'checked'} class="mt-1"> <span><b>Otomatis</b> • tercatat sekarang (jam server, WIB)</span></label>
+            <label class="flex items-start gap-2 text-sm text-slate-800 dark:text-slate-100 cursor-pointer"><input type="radio" name="waktu" value="lewat" ${lewat0 ? 'checked' : ''} class="mt-1"> <span><b>Kunjungan sudah lewat</b> • isi tanggal (jam boleh dikosongkan)${guru ? '. Maksimal 7 hari ke belakang.' : ''}</span></label>
+            <div data-lewat class="${lewat0 ? '' : 'hidden'} grid grid-cols-2 gap-3 pl-6">
+              <input type="date" name="tgl" value="${esc(d.tgl || '')}" max="${hariIni}" ${minTgl ? `min="${minTgl}"` : ''} aria-label="Tanggal kunjungan" class="${inp}">
+              <input type="time" name="jam" value="${esc(d.jam || '')}" aria-label="Jam kunjungan (opsional)" class="${inp}">
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <label class="${lbl}">Catatan (opsional)</label>
+            <textarea name="catatan" maxlength="500" rows="2" placeholder="Mis. bertemu di rumah, rekomendasi wali murid..." class="${inp} resize-y">${esc(d.catatan || '')}</textarea>
+          </div>
+          <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row justify-end gap-2">
+            <button type="button" data-batal class="px-6 py-3 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm">Batal</button>
+            <button type="submit" class="px-8 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm shadow-lg shadow-emerald-500/30">Simpan Kunjungan</button>
+          </div>
+        </form>
+      </div>
+    </div>`);
+  const af = ov.querySelector('#kF');
+  const q = n => af.querySelector(`[name="${n}"]`);
+  const onKey = e => { if (e.key === 'Escape') tutup(); };
+  const tutup = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
+  document.addEventListener('keydown', onKey);
+  ov.onclick = e => { if (e.target === ov) tutup(); };
+  ov.querySelector('[data-batal]').onclick = () => { draftKunjungan = null; tutup(); };
+  const kosong = ov.querySelector('[data-kosong]');
+  if (kosong) kosong.onclick = () => { draftKunjungan = null; tutup(); dialogTambahKunjungan({ pass, guru, keTarget, onSaved }); };
+  af.querySelectorAll('input[name="waktu"]').forEach(r => r.onchange = () => {
+    const lewat = af.querySelector('input[name="waktu"]:checked').value === 'lewat';
+    af.querySelector('[data-lewat]').classList.toggle('hidden', !lewat);
+    q('tgl').required = lewat;
+  });
+  q('tgl').required = lewat0;
+
+  const snapshot = () => ({
+    ...collectForm(af, fields),
+    hasil: (af.querySelector('input[name="hasil"]:checked') || {}).value || '',
+    waktu: af.querySelector('input[name="waktu"]:checked').value,
+    tgl: q('tgl').value, jam: q('jam').value, catatan: q('catatan').value
+  });
+
+  af.onsubmit = async e => {
+    e.preventDefault();
+    const snap = snapshot();
+    const data = {}; fields.forEach(f => data[f.id] = String(snap[f.id] || '').trim());
+    if (!snap.hasil) { toast('Pilih hasil kunjungan', 'error'); return; }
+    let visited = null;   // null = otomatis (jam server)
+    if (snap.waktu === 'lewat') {
+      if (!snap.tgl) { toast('Isi tanggal kunjungan', 'error'); return; }
+      if (snap.tgl > hariIni) { toast('Tanggal kunjungan tidak boleh di masa depan', 'error'); return; }
+      if (minTgl && snap.tgl < minTgl) { toast('Guru/staf hanya bisa menginput kunjungan maksimal 7 hari ke belakang', 'error'); return; }
+      if (!(snap.tgl === hariIni && !snap.jam)) {   // hari ini tanpa jam = otomatis
+        const t = new Date(`${snap.tgl}T${snap.jam || '12:00'}:00+07:00`);
+        if (t.getTime() > Date.now()) { toast('Waktu kunjungan tidak boleh di masa depan', 'error'); return; }
+        visited = t.toISOString();
+      }
+    }
+    const payload = { p_pass: pass(), p_row: data, p_status: snap.hasil, p_visited_at: visited, p_catatan: snap.catatan.trim() || null, p_target_id: null };
+    const btn = af.querySelector('button[type=submit]'), lblBtn = btn.textContent;
+    const buka = () => { btn.disabled = false; btn.textContent = lblBtn; };
+    btn.disabled = true; btn.textContent = 'Memeriksa data...';
+    try {
+      const cek = await callRpc('spmb_kunjungan_cek', { p_pass: pass(), p_row: data });
+      let aksi = { aksi: 'baru' };
+      if ((cek.mirip || []).length || (cek.sudah_daftar || []).length) aksi = await dialogSamaKunjungan(cek, guru);
+      if (aksi.aksi === 'batal') { buka(); return; }
+      if (aksi.aksi === 'lihat') {   // isian disimpan, pindah ke tab Target dan sorot target yang sama
+        draftKunjungan = snap; tutup();
+        toast('Isian disimpan. Setelah melihat target, buka lagi tab Riwayat Kunjungan lalu tekan + Tambah Kunjungan.', 'info');
+        if (keTarget) keTarget(aksi.m);
+        return;
+      }
+      if (aksi.aksi === 'catat') payload.p_target_id = String(aksi.m.id);
+      btn.textContent = 'Menyimpan...';
+      const r = await callRpc('spmb_kunjungan_tambah', payload);
+      draftKunjungan = null; tutup();
+      toast(aksi.aksi === 'catat'
+        ? `Kunjungan dicatat ke target ${esc(aksi.m.nama)}: ${KJ_HASIL[snap.hasil][0]}`
+        : `Kunjungan tersimpan. ${esc(data.nama)} masuk ke Target dengan status ${KJ_HASIL[snap.hasil][0]}`, 'success');
+      if (onSaved) onSaved(r);
+    } catch (err) {
+      kjTambahGagal('Gagal menyimpan kunjungan. Pastikan setup_kunjungan_mandiri.sql sudah dijalankan.', err);
+      buka();
+    }
+  };
+  document.body.appendChild(ov);
+  const fn = ov.querySelector('input[name="nama"]'); if (fn) fn.focus({ preventScroll: true });
 }
 
 // ===== Admin Keuangan > Data Kunjungan Target: rekap per guru/staf dan data per minggu (Senin-Minggu, WIB) =====
@@ -5133,6 +5353,7 @@ function viewStaf(kind) {
   const schema = DB.getSchema();
   const tone = isGuru ? 'teal' : 'indigo';
   let rows = [], loaded = false, onlyMine = false, q = '', waliBuilt = false, daftarBuilt = false;
+  const targetApi = {};   // diisi renderTargetAdmin (api.fokus) agar "Lihat di Target" bisa menyorot target di tab Target
   let yearFilter = String(DB.getSettings().year || 'ALL');
   const sFilterState = {};
   // Tab: Kepala Sekolah = Rekapitulasi, Data Pendaftar, Rekap per Guru, Jumlah per Sekolah; Guru = Target (+ Target Kelas bila wali kelas), Rekapitulasi, Data Pendaftar
@@ -5603,10 +5824,10 @@ function viewStaf(kind) {
     wrap.querySelector('#tabDaftarTarget').classList.toggle('hidden', t !== 'daftarTarget');
     if (t === 'daftarTarget' && isGuru && !daftarBuilt) {   // semua target (semua kelas) + tombol Kunjungi, hanya baca
       daftarBuilt = true;
-      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true, kunciHasil: true, tambah: true });
+      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true, kunciHasil: true, tambah: true, api: targetApi });
     }
     wrap.querySelector('#tabRiwayatStaf').classList.toggle('hidden', t !== 'riwayat');
-    if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru });
+    if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru, tambah: isGuru, guru: true, keTarget: m => { fokusTargetPending = { id: m.id, nama: m.nama }; if (daftarBuilt && targetApi.fokus) targetApi.fokus(fokusTargetPending); setTab('daftarTarget'); } });
     { const tk = wrap.querySelector('#tabKunjunganGuru'); if (tk) { tk.classList.toggle('hidden', t !== 'kunjunganGuru'); if (t === 'kunjunganGuru') renderKunjunganGuruKS(tk, { pass: () => ssoPass(kind) }); } }
     { const tr = wrap.querySelector('#tabRekap'); if (tr) tr.classList.toggle('hidden', t !== 'rekap'); }
     { const tg = wrap.querySelector('#tabGuru'); if (tg) { tg.classList.toggle('hidden', t !== 'guru'); if (t === 'guru') drawGuru(); } }
