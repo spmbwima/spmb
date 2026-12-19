@@ -5824,7 +5824,7 @@ function viewStaf(kind) {
     wrap.querySelector('#tabDaftarTarget').classList.toggle('hidden', t !== 'daftarTarget');
     if (t === 'daftarTarget' && isGuru && !daftarBuilt) {   // semua target (semua kelas) + tombol Kunjungi, hanya baca
       daftarBuilt = true;
-      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true, kunciHasil: true, tambah: true, api: targetApi });
+      renderTargetAdmin(wrap.querySelector('#tabDaftarTarget'), { pass: () => ssoPass(kind), listFn: 'spmb_target_semua_guru', tanpaHapus: true, kunciHasil: true, api: targetApi });
     }
     wrap.querySelector('#tabRiwayatStaf').classList.toggle('hidden', t !== 'riwayat');
     if (t === 'riwayat') renderRiwayatKunjungan(wrap.querySelector('#tabRiwayatStaf'), { pass: () => ssoPass(kind), semua: !isGuru, tambah: isGuru, guru: true, keTarget: m => { fokusTargetPending = { id: m.id, nama: m.nama }; if (daftarBuilt && targetApi.fokus) targetApi.fokus(fokusTargetPending); setTab('daftarTarget'); } });
